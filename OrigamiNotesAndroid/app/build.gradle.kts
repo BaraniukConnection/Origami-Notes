@@ -1,9 +1,20 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("kotlin-kapt") // For Room
 }
+
+// One signing key for every build, kept outside the repository: local.properties says where
+// (oxygen.keystore=…). An update installs over the app only when it is signed with the same key, so
+// Studio, the terminal and the release must all use this one. Without it the build falls back to
+// the machine's own debug key, so anyone can still build the project.
+val localProperties = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+val oxygenKeystore = localProperties.getProperty("oxygen.keystore")?.let { file(it) }?.takeIf { it.exists() }
 
 android {
     namespace = "com.origaminotes.app"
@@ -13,8 +24,9 @@ android {
         applicationId = "com.origaminotes.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        // The release number: B21 → 21, so every release is a higher code than the last.
+        versionCode = 21
+        versionName = "B21 [Organise]"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -22,8 +34,24 @@ android {
         }
     }
 
+    signingConfigs {
+        if (oxygenKeystore != null) {
+            create("oxygen") {
+                storeFile = oxygenKeystore
+                storePassword = localProperties.getProperty("oxygen.storePassword", "android")
+                keyAlias = localProperties.getProperty("oxygen.keyAlias", "androiddebugkey")
+                keyPassword = localProperties.getProperty("oxygen.keyPassword", "android")
+            }
+        }
+    }
+
     buildTypes {
+        val oxygen = signingConfigs.findByName("oxygen")
+        debug {
+            if (oxygen != null) signingConfig = oxygen
+        }
         release {
+            signingConfig = oxygen ?: signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

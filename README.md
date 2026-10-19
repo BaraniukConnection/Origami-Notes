@@ -105,7 +105,9 @@ The app is and will stay free and open source, and so will its export format.
 
 ## Install
 
-Download [`releases/OrigamiNotes-B18.apk`](releases/OrigamiNotes-B18.apk), open it on your phone and allow installing from this source when Android asks.
+Download [`releases/OrigamiNotes-B21.apk`](releases/OrigamiNotes-B21.apk), open it on your phone and allow installing from this source when Android asks.
+
+Coming from B18? B21 is signed with a new key, so it does not install over it: in B18 go to **Settings → Export notes**, uninstall, install B21 and **Import** the file. Later releases update in place.
 
 ## Build from source
 
