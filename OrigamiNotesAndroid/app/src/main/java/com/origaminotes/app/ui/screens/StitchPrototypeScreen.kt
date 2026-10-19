@@ -90,11 +90,14 @@ import com.origaminotes.app.ui.components.FolderTreeComponent
 import com.origaminotes.app.ui.components.NoteGrid
 import com.origaminotes.app.ui.components.NoteRadialMenu
 import com.origaminotes.app.ui.components.NoteResizePicker
+import com.origaminotes.app.ui.components.PinArrangement
+import com.origaminotes.app.data.PinSize
+import androidx.activity.compose.BackHandler
 import com.origaminotes.app.ui.components.RenameFolderDialog
 import com.origaminotes.app.ui.components.RenameNoteDialog
 import com.origaminotes.app.ui.components.SpotlightOverlay
 import com.origaminotes.app.ui.theme.OrigamiAccents
-import com.origaminotes.app.ui.theme.StitchGreen
+import com.origaminotes.app.ui.theme.OxygenAccent
 
 // Context menu target — determines which overlay/menu renders at screen level
 private sealed class ContextTarget {
@@ -132,6 +135,19 @@ fun StitchPrototypeScreen(
     var pendingRenameFolder by remember { mutableStateOf<Folder?>(null) }
     var pendingRenameNote by remember { mutableStateOf<Note?>(null) }
     var pendingAssignFolderNote by remember { mutableStateOf<Note?>(null) }
+
+    // ── Arranging pinned notes (Move) ───────────────────────────────────────────
+    // Working order and sizes, saved only on Accept — the same contract as Assign Mode.
+    var arrangeOrder by remember { mutableStateOf<List<Long>?>(null) }
+    val arrangeSizes = remember { mutableStateMapOf<Long, PinSize>() }
+    var arrangeSizeTarget by remember { mutableStateOf<Pair<Note, Rect>?>(null) }
+    fun endArrange() {
+        arrangeOrder = null
+        arrangeSizes.clear()
+        arrangeSizeTarget = null
+    }
+    // Back leaves the arrangement the way Cancel does, rather than leaving the app.
+    BackHandler(enabled = arrangeOrder != null) { endArrange() }
 
     if (showAddBranchDialog) {
         AddBranchDialog(
@@ -172,6 +188,14 @@ fun StitchPrototypeScreen(
                         onContextMenu = { note, anchor, bounds ->
                             contextTarget = ContextTarget.DashNote(note, anchor, bounds)
                             showResizePicker = false
+                        },
+                        arrangement = arrangeOrder?.let { order ->
+                            PinArrangement(
+                                order = order,
+                                sizes = arrangeSizes,
+                                onOrderChange = { arrangeOrder = it },
+                                onPickSize = { note, bounds -> arrangeSizeTarget = note to bounds }
+                            )
                         }
                     )
                     1 -> StitchTreeScreen(
@@ -226,7 +250,15 @@ fun StitchPrototypeScreen(
                 .padding(bottom = 24.dp, start = 16.dp, end = 16.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (isAssignMode) {
+            if (arrangeOrder != null) {
+                AssignModeBottomBar(
+                    onAccept = {
+                        viewModel.savePinnedArrangement(arrangeOrder.orEmpty(), arrangeSizes.toMap())
+                        endArrange()
+                    },
+                    onCancel = { endArrange() }
+                )
+            } else if (isAssignMode) {
                 AssignModeBottomBar(
                     onAccept = {
                         val filteredNoteSortOrders = workingNoteSortOrders
@@ -255,7 +287,7 @@ fun StitchPrototypeScreen(
                     onAddClick = if (selectedTab == 1) {
                         { showAddBranchDialog = true }
                     } else {
-                        { onAddNoteClick(NoteType.TEXT) }
+                        { onAddNoteClick(NoteType.DEFAULT) }
                     },
                     onAddLongPress = { if (selectedTab == 0) showTypeBubbles = true }
                 )
@@ -290,19 +322,24 @@ fun StitchPrototypeScreen(
                         NoteRadialMenu(
                             anchor      = target.anchor,
                             isPinned    = target.note.isPinned,
-                            isFullWidth = target.note.isFullWidth,
                             onDelete    = { pendingDeleteNote = target.note; dismiss() },
                             onFolder    = { pendingAssignFolderNote = target.note; dismiss() },
                             onPin       = { viewModel.togglePin(target.note.id); dismiss() },
+                            onMove      = {
+                                // The pinned notes on screen, in the order they are shown.
+                                arrangeOrder = viewModel.notes.value.filter { it.isPinned }.map { it.id }
+                                arrangeSizes.clear()
+                                dismiss()
+                            },
                             onResize    = { showResizePicker = true },
                             onDismiss   = dismiss
                         )
                     } else {
                         NoteResizePicker(
-                            isFullWidth  = target.note.isFullWidth,
+                            current      = PinSize.of(target.note),
                             cardBounds   = target.bounds,
-                            onSelectSize = { isFullWidth ->
-                                viewModel.setNoteFullWidth(target.note.id, isFullWidth)
+                            onSelectSize = { size ->
+                                viewModel.setPinSize(target.note.id, size)
                                 dismiss()
                             },
                             onDismiss = dismiss
@@ -326,6 +363,18 @@ fun StitchPrototypeScreen(
                     )
                 }
             }
+        }
+
+        // ── Size picker inside an arrangement: changes the working size only ────────
+        arrangeSizeTarget?.let { (note, bounds) ->
+            val close = { arrangeSizeTarget = null }
+            SpotlightOverlay(cardBounds = bounds, onDismiss = close)
+            NoteResizePicker(
+                current      = arrangeSizes[note.id] ?: PinSize.of(note),
+                cardBounds   = bounds,
+                onSelectSize = { size -> arrangeSizes[note.id] = size; close() },
+                onDismiss    = close
+            )
         }
 
         // ── Confirmation dialogs ────────────────────────────────────────────────
@@ -415,7 +464,7 @@ fun StitchTopBar(
                     value = searchQuery,
                     onValueChange = onSearchQueryChanged,
                     placeholder = { Text("Search notes...", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                    leadingIcon = { Icon(Icons.Default.Search, null, tint = StitchGreen) },
+                    leadingIcon = { Icon(Icons.Default.Search, null, tint = OrigamiAccents.ink) },
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor   = MaterialTheme.colorScheme.surfaceVariant,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -438,14 +487,14 @@ fun StitchTopBar(
                     onClick = onSearchToggle,
                     modifier = Modifier.size(44.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
                 ) {
-                    Icon(Icons.Default.Search, null, tint = StitchGreen, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Search, null, tint = OrigamiAccents.ink, modifier = Modifier.size(20.dp))
                 }
                 if (selectedTab == 0 && selectedFolder != null) {
                     IconButton(
                         onClick = { onFolderSelect(parentFolder) },
                         modifier = Modifier.size(44.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = StitchGreen, modifier = Modifier.size(20.dp))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = OrigamiAccents.ink, modifier = Modifier.size(20.dp))
                     }
                 }
 
@@ -480,7 +529,7 @@ fun StitchTopBar(
                     onClick = onSettingsClick,
                     modifier = Modifier.size(44.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
                 ) {
-                    Icon(Icons.Default.Settings, null, tint = StitchGreen, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Settings, null, tint = OrigamiAccents.ink, modifier = Modifier.size(20.dp))
                 }
             }
 
@@ -519,8 +568,8 @@ fun StitchTopBar(
 
 @Composable
 private fun FolderChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val bgColor   = if (selected) StitchGreen else MaterialTheme.colorScheme.surfaceVariant
-    val textColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+    val bgColor   = if (selected) OxygenAccent else MaterialTheme.colorScheme.surfaceVariant
+    val textColor = if (selected) OrigamiAccents.onAccent else MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
@@ -567,11 +616,11 @@ fun AssignModeBottomBar(
                     onClick = onAccept,
                     modifier = Modifier.weight(1f).height(56.dp),
                     shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = StitchGreen, contentColor = Color.Black)
+                    colors = ButtonDefaults.buttonColors(containerColor = OxygenAccent, contentColor = OrigamiAccents.onAccent)
                 ) {
-                    Icon(Icons.Default.Done, null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Done, null, tint = OrigamiAccents.onAccent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Accept", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text("Accept", color = OrigamiAccents.onAccent, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -601,7 +650,7 @@ fun IslandBottomBar(
                 Icon(
                     imageVector = Icons.Default.GridView,
                     contentDescription = "Main",
-                    tint = if (selectedTab == 0) StitchGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (selectedTab == 0) OrigamiAccents.ink else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(30.dp)
                 )
             }
@@ -611,7 +660,7 @@ fun IslandBottomBar(
             // so a long press could never reach an outer modifier. Same look, own gestures.
             Surface(
                 shape = CircleShape,
-                color = StitchGreen,
+                color = OxygenAccent,
                 contentColor = OrigamiAccents.onAccent,
                 shadowElevation = 6.dp,
                 modifier = Modifier
@@ -635,7 +684,7 @@ fun IslandBottomBar(
                 Icon(
                     imageVector = Icons.Default.AccountTree,
                     contentDescription = "Tree",
-                    tint = if (selectedTab == 1) StitchGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (selectedTab == 1) OrigamiAccents.ink else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(30.dp)
                 )
             }
@@ -647,15 +696,23 @@ fun IslandBottomBar(
 fun StitchDashboardScreen(
     viewModel: OrigamiNotesViewModel,
     onNoteClick: (Long) -> Unit,
-    onContextMenu: (Note, Offset, Rect) -> Unit = { _, _, _ -> }
+    onContextMenu: (Note, Offset, Rect) -> Unit = { _, _, _ -> },
+    arrangement: PinArrangement? = null
 ) {
     val notes by viewModel.notes.collectAsState()
+    val previewItems by viewModel.listPreviewItems.collectAsState()
+    val taskPlacement by viewModel.completedTaskPlacement.collectAsState()
+    val listPlacement by viewModel.completedListPlacement.collectAsState()
 
     Box(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         NoteGrid(
             notes = notes,
             onNoteClick = onNoteClick,
-            onContextMenu = onContextMenu
+            onContextMenu = onContextMenu,
+            previewItems = previewItems,
+            taskPlacement = taskPlacement,
+            listPlacement = listPlacement,
+            arrangement = arrangement
         )
     }
 }
@@ -692,7 +749,7 @@ private fun SortSelector(
                 Icon(
                     Icons.Default.FilterList,
                     contentDescription = "Sorted by ${sortMode.label}",
-                    tint = StitchGreen,
+                    tint = OrigamiAccents.ink,
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -712,14 +769,14 @@ private fun SortSelector(
                 )
                 Text(
                     text = sortMode.label,
-                    color = StitchGreen,
+                    color = OrigamiAccents.ink,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Icon(
                     Icons.Default.ExpandMore,
                     contentDescription = "Change sort order",
-                    tint = StitchGreen,
+                    tint = OrigamiAccents.ink,
                     modifier = Modifier.size(18.dp).rotate(chevronAngle)
                 )
             }
@@ -736,12 +793,12 @@ private fun SortSelector(
                     text = {
                         Text(
                             mode.label,
-                            color = if (isCurrent) StitchGreen else MaterialTheme.colorScheme.onSurface,
+                            color = if (isCurrent) OrigamiAccents.ink else MaterialTheme.colorScheme.onSurface,
                             fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
                         )
                     },
                     trailingIcon = if (isCurrent) {
-                        { Icon(Icons.Default.Check, null, tint = StitchGreen, modifier = Modifier.size(18.dp)) }
+                        { Icon(Icons.Default.Check, null, tint = OrigamiAccents.ink, modifier = Modifier.size(18.dp)) }
                     } else null,
                     onClick = { onSortModeChange(mode); expanded = false }
                 )
@@ -806,7 +863,7 @@ fun AddBranchDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         title = {
-            Text("New Folder", color = StitchGreen, style = MaterialTheme.typography.titleLarge)
+            Text("New Folder", color = OrigamiAccents.ink, style = MaterialTheme.typography.titleLarge)
         },
         text = {
             OutlinedTextField(
@@ -815,11 +872,11 @@ fun AddBranchDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
                 placeholder = { Text("Folder name…", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor   = StitchGreen,
+                    focusedBorderColor   = OrigamiAccents.ink,
                     unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     focusedTextColor     = MaterialTheme.colorScheme.onSurface,
                     unfocusedTextColor   = MaterialTheme.colorScheme.onSurface,
-                    cursorColor          = StitchGreen
+                    cursorColor          = OrigamiAccents.ink
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -829,10 +886,10 @@ fun AddBranchDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
             Button(
                 onClick = { if (!isEmpty) onConfirm(name.trim()) },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isEmpty) MaterialTheme.colorScheme.surfaceVariant else StitchGreen,
-                    contentColor   = if (isEmpty) StitchGreen else Color.Black
+                    containerColor = if (isEmpty) MaterialTheme.colorScheme.surfaceVariant else OxygenAccent,
+                    contentColor   = if (isEmpty) OrigamiAccents.ink else OrigamiAccents.onAccent
                 ),
-                border = if (isEmpty) BorderStroke(2.dp, StitchGreen) else null
+                border = if (isEmpty) BorderStroke(2.dp, OrigamiAccents.ink) else null
             ) { Text("Create") }
         },
         dismissButton = {

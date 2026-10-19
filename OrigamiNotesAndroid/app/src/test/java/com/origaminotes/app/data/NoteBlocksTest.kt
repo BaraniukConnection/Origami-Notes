@@ -1,5 +1,6 @@
 package com.origaminotes.app.data
 
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -71,16 +72,32 @@ class NoteBlocksTest {
         assertEquals(NoteBlock.DAY_MINUTES, task.endMinute)
     }
 
-    @Test fun `tasks are returned in time order`() {
-        val late = NoteBlock.Task(text = "late", startMinute = 18 * 60)
-        val early = NoteBlock.Task(text = "early", startMinute = 7 * 60)
-        val json = NoteBlocks.encode(listOf(late, early))
-        assertEquals(listOf("early", "late"), NoteBlocks.tasksOf(json).map { it.text })
+    @Test fun `tasks are returned in list order not time order`() {
+        // Deliberately reversed times: order wins, the clock does not.
+        val first = NoteBlock.Task(text = "first", order = 0, startMinute = 18 * 60)
+        val second = NoteBlock.Task(text = "second", order = 1, startMinute = 7 * 60)
+        val json = NoteBlocks.encode(listOf(second, first))
+        assertEquals(listOf("first", "second"), NoteBlocks.tasksOf(json).map { it.text })
+    }
+
+    @Test fun `notes written before order keep their stored sequence`() {
+        val json = """{"v":1,"blocks":[
+            {"id":"a","t":"task","text":"one","start":600},
+            {"id":"b","t":"task","text":"two","start":540}]}"""
+        assertEquals(listOf("one", "two"), NoteBlocks.tasksOf(json).map { it.text })
+    }
+
+    @Test fun `order survives a round trip`() {
+        val tasks = listOf(
+            NoteBlock.Task(text = "a", order = 5),
+            NoteBlock.Task(text = "b", order = 9)
+        )
+        assertEquals(tasks, NoteBlocks.decode(NoteBlocks.encode(tasks), ""))
     }
 
     @Test fun `task plain text reads like the grid`() {
         val task = NoteBlock.Task(text = "Gym", startMinute = 7 * 60 + 5, done = false)
-        assertEquals("○ 7:05  Gym", NoteBlocks.toPlainText(listOf(task)))
+        assertEquals("○ Gym", NoteBlocks.toPlainText(listOf(task)))
     }
 
     // ── Nearest task ────────────────────────────────────────────────────────
@@ -120,6 +137,130 @@ class NoteBlocksTest {
 
     @Test fun `done task is marked in plain text`() {
         val task = NoteBlock.Task(text = "Gym", startMinute = 7 * 60, done = true)
-        assertEquals("✓ 7:00  Gym", NoteBlocks.toPlainText(listOf(task)))
+        assertEquals("✓ Gym", NoteBlocks.toPlainText(listOf(task)))
+    }
+
+    // ── Free slot search ────────────────────────────────────────────────────
+
+    private fun at(hour: Int, mins: Int = 60, id: String = NoteBlock.newId()) =
+        NoteBlock.Task(id = id, startMinute = hour * 60, durationMinutes = mins)
+
+    @Test fun `empty day keeps the requested time`() {
+        assertEquals(14 * 60, NoteBlocks.firstFreeStart(emptyList(), 14 * 60, 60))
+    }
+
+    @Test fun `a free gap keeps the requested time`() {
+        val busy = listOf(at(9), at(16))
+        assertEquals(12 * 60, NoteBlocks.firstFreeStart(busy, 12 * 60, 60))
+    }
+
+    @Test fun `lands after the task it would overlap`() {
+        // 12:00-15:00 busy, asked for 14:30 -> 15:00
+        val busy = listOf(at(12, mins = 180))
+        assertEquals(15 * 60, NoteBlocks.firstFreeStart(busy, 14 * 60 + 30, 60))
+    }
+
+    @Test fun `skips past a run of back to back tasks`() {
+        val busy = listOf(at(9), at(10), at(11))
+        assertEquals(12 * 60, NoteBlocks.firstFreeStart(busy, 9 * 60, 60))
+    }
+
+    @Test fun `a task does not collide with itself when edited`() {
+        val self = at(13, id = "self")
+        assertEquals(13 * 60, NoteBlocks.firstFreeStart(listOf(self), 13 * 60, 60, ignoreId = "self"))
+    }
+
+    @Test fun `never runs past midnight`() {
+        val busy = listOf(at(23, mins = 60))
+        val start = NoteBlocks.firstFreeStart(busy, 23 * 60, 60)
+        assertEquals(NoteBlock.DAY_MINUTES - 60, start)
+    }
+
+    @Test fun `importance survives a round trip`() {
+        val tasks = listOf(
+            NoteBlock.Task(text = "big", importance = TaskImportance.CRITICAL),
+            NoteBlock.Task(text = "tall", order = 1, importance = TaskImportance.MEDIUM)
+        )
+        assertEquals(tasks, NoteBlocks.decode(NoteBlocks.encode(tasks), ""))
+    }
+
+    @Test fun `tasks written before importance read as normal`() {
+        val json = """{"v":1,"blocks":[{"id":"a","t":"task","text":"old","start":540}]}"""
+        val task = NoteBlocks.decode(json, "").single() as NoteBlock.Task
+        assertEquals(TaskImportance.NORMAL, task.importance)
+    }
+
+    @Test fun `indent survives a round trip`() {
+        val items = listOf(
+            NoteBlock.Task(text = "top", order = 0),
+            NoteBlock.Task(text = "sub", order = 1, indent = 1)
+        )
+        assertEquals(items, NoteBlocks.decode(NoteBlocks.encode(items), ""))
+    }
+
+    @Test fun `indent is clamped to one level`() {
+        val json = """{"v":1,"blocks":[{"id":"a","t":"task","text":"x","indent":9}]}"""
+        val task = NoteBlocks.decode(json, "").single() as NoteBlock.Task
+        assertEquals(NoteBlock.MAX_INDENT, task.indent)
+    }
+
+    // ── split ────────────────────────────────────────────────────────────────
+
+    private fun tasks(vararg done: Boolean) =
+        done.mapIndexed { i, d -> NoteBlock.Task(id = "t$i", order = i, done = d) }
+
+    @Test
+    fun `split keeps every task and puts done last by default`() {
+        val (before, after) = NoteBlocks.split(tasks(false, true, false), CompletedPlacement.BOTTOM)
+        assertEquals(listOf("t0", "t2"), before.map { it.id })
+        assertEquals(listOf("t1"), after.map { it.id })
+    }
+
+    @Test
+    fun `split TOP puts done first`() {
+        val (before, after) = NoteBlocks.split(tasks(false, true, false), CompletedPlacement.TOP)
+        assertEquals(listOf("t1"), before.map { it.id })
+        assertEquals(listOf("t0", "t2"), after.map { it.id })
+    }
+
+    @Test
+    fun `split IN_PLACE leaves the list alone`() {
+        val all = tasks(false, true, false)
+        val (before, after) = NoteBlocks.split(all, CompletedPlacement.IN_PLACE)
+        assertEquals(all, before)
+        assertTrue(after.isEmpty())
+    }
+
+    @Test
+    fun `split never reorders within a group`() {
+        val (before, _) = NoteBlocks.split(tasks(false, false, true), CompletedPlacement.BOTTOM)
+        assertEquals(listOf(0, 1), before.map { it.order })
+    }
+
+    // ── previewTasks ─────────────────────────────────────────────────────────
+
+    @Test
+    fun `a task board previews by importance, finished last`() {
+        val tasks = listOf(
+            NoteBlock.Task(id = "n", order = 0),
+            NoteBlock.Task(id = "done", order = 1, importance = TaskImportance.CRITICAL, done = true),
+            NoteBlock.Task(id = "c", order = 2, importance = TaskImportance.CRITICAL),
+            NoteBlock.Task(id = "m", order = 3, importance = TaskImportance.MEDIUM)
+        )
+        val ids = NoteBlocks.previewTasks(tasks, TaskLayout.PANELS, CompletedPlacement.BOTTOM, 0).map { it.id }
+        assertEquals(listOf("c", "m", "n", "done"), ids)
+    }
+
+    @Test
+    fun `a list previews in its own order, finished where the setting puts them`() {
+        val tasks = listOf(
+            NoteBlock.Task(id = "a", order = 0, done = true),
+            NoteBlock.Task(id = "b", order = 1),
+            NoteBlock.Task(id = "c", order = 2)
+        )
+        assertEquals(listOf("b", "c", "a"),
+            NoteBlocks.previewTasks(tasks, TaskLayout.CHECKLIST, CompletedPlacement.BOTTOM, 0).map { it.id })
+        assertEquals(listOf("a", "b", "c"),
+            NoteBlocks.previewTasks(tasks, TaskLayout.CHECKLIST, CompletedPlacement.IN_PLACE, 0).map { it.id })
     }
 }

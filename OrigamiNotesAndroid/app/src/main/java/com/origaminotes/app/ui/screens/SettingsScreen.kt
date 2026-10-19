@@ -48,7 +48,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.origaminotes.app.ui.theme.StitchGreen
+import com.origaminotes.app.data.CompletedPlacement
+import com.origaminotes.app.ui.MAX_LIST_PREVIEW_ITEMS
+import com.origaminotes.app.ui.theme.OxygenAccent
+import com.origaminotes.app.ui.theme.OrigamiAccents
 
 @Composable
 fun SettingsScreen(
@@ -56,6 +59,12 @@ fun SettingsScreen(
     onThemeChange: (Boolean) -> Unit,
     confirmLinkOpen: Boolean,
     onResetLinkConfirm: () -> Unit,
+    completedTaskPlacement: CompletedPlacement,
+    onCompletedTaskPlacementChange: (CompletedPlacement) -> Unit,
+    completedListPlacement: CompletedPlacement,
+    onCompletedListPlacementChange: (CompletedPlacement) -> Unit,
+    listPreviewItems: Int,
+    onListPreviewItemsChange: (Int) -> Unit,
     onExport: (Context, Uri) -> Unit,
     onImport: (Context, Uri) -> Unit,
     onNavigateBack: () -> Unit
@@ -139,6 +148,43 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(24.dp))
 
+        // ── Lists preferences ────────────────────────────────────────────────────
+        SettingsSectionLabel("LISTS PREFERENCES")
+
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            Column {
+                PlacementSetting(
+                    title = "Done tasks",
+                    subtitle = "Where a ticked task goes on a Task board",
+                    selected = completedTaskPlacement,
+                    onSelect = onCompletedTaskPlacementChange
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                )
+                PlacementSetting(
+                    title = "Done list items",
+                    subtitle = "Where a ticked item goes in a List",
+                    selected = completedListPlacement,
+                    onSelect = onCompletedListPlacementChange
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                )
+                PreviewItemsSetting(selected = listPreviewItems, onSelect = onListPreviewItemsChange)
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+
         // ── Links ────────────────────────────────────────────────────────────────
         SettingsSectionLabel("LINKS")
 
@@ -157,7 +203,7 @@ fun SettingsScreen(
                 } else {
                     "Turned off — tap to start asking again"
                 },
-                iconTint = if (confirmLinkOpen) StitchGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                iconTint = if (confirmLinkOpen) OrigamiAccents.ink else MaterialTheme.colorScheme.onSurfaceVariant,
                 onClick = onResetLinkConfirm
             )
         }
@@ -179,7 +225,7 @@ fun SettingsScreen(
                     icon = Icons.Default.Upload,
                     title = "Export notes",
                     subtitle = "Save all notes and folders to a JSON backup file",
-                    iconTint = StitchGreen,
+                    iconTint = OrigamiAccents.ink,
                     onClick = { exportLauncher.launch("oxynotes_backup.json") }
                 )
                 HorizontalDivider(
@@ -190,7 +236,7 @@ fun SettingsScreen(
                     icon = Icons.Default.Download,
                     title = "Import notes",
                     subtitle = "Restore from a previously exported backup file",
-                    iconTint = StitchGreen,
+                    iconTint = OrigamiAccents.ink,
                     onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) }
                 )
             }
@@ -210,6 +256,65 @@ fun SettingsScreen(
     }
 }
 
+/** How many items a list or task card shows on the main screen, with the pinned exception spelled out. */
+@Composable
+private fun PreviewItemsSetting(selected: Int, onSelect: (Int) -> Unit) {
+    Column(modifier = Modifier.padding(16.dp)) {
+        Text("Preview items", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "How many items a List or Task card shows on the main screen — a List in its own order, a Task board by importance",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (1..MAX_LIST_PREVIEW_ITEMS).forEach { count ->
+                ThemeChip(
+                    label = count.toString(),
+                    icon = null,
+                    selected = count == selected,
+                    onClick = { onSelect(count) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Pinned notes follow their own size instead: Square fits about two items, Wide one, Tall and Full as many as their room allows.",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** Both placement rows are the same control twice, so they are one composable used twice. */
+@Composable
+private fun PlacementSetting(
+    title: String,
+    subtitle: String,
+    selected: CompletedPlacement,
+    onSelect: (CompletedPlacement) -> Unit
+) {
+    Column(modifier = Modifier.padding(16.dp)) {
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.height(2.dp))
+        Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CompletedPlacement.entries.forEach { option ->
+                ThemeChip(
+                    label = option.label,
+                    icon = null,
+                    selected = option == selected,
+                    onClick = { onSelect(option) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun SettingsSectionLabel(label: String) {
     Text(
@@ -225,14 +330,14 @@ private fun SettingsSectionLabel(label: String) {
 @Composable
 private fun ThemeChip(
     label: String,
-    icon: ImageVector,
+    icon: ImageVector?,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg     = if (selected) StitchGreen else MaterialTheme.colorScheme.surfaceVariant
-    val fg     = if (selected) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant
-    val border = if (selected) StitchGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val bg     = if (selected) OxygenAccent else MaterialTheme.colorScheme.surfaceVariant
+    val fg     = if (selected) OrigamiAccents.onAccent else MaterialTheme.colorScheme.onSurfaceVariant
+    val border = if (selected) OxygenAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
 
     Box(
         modifier = modifier
@@ -247,7 +352,9 @@ private fun ThemeChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(18.dp))
+            if (icon != null) {
+                Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(18.dp))
+            }
             Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = fg)
         }
     }

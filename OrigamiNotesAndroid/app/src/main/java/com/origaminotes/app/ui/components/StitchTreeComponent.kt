@@ -1,6 +1,9 @@
 package com.origaminotes.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -79,7 +82,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.sp
 import com.origaminotes.app.data.Folder
 import com.origaminotes.app.data.Note
@@ -87,7 +96,7 @@ import com.origaminotes.app.data.NoteType
 import com.origaminotes.app.ui.theme.BottomBarInset
 import com.origaminotes.app.ui.theme.LocalIsDarkTheme
 import com.origaminotes.app.ui.theme.OrigamiAccents
-import com.origaminotes.app.ui.theme.StitchGreen
+import com.origaminotes.app.ui.theme.OxygenAccent
 import com.origaminotes.app.ui.theme.StitchSurfaceDark
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -146,7 +155,10 @@ private fun applyNestUnder(folderId: Long, targetId: Long, folders: List<Folder>
         if (cur.id == folderId) return folders
         cur = folders.firstOrNull { it.id == cur!!.parentId }
     }
-    return folders.map { if (it.id == folderId) it.copy(parentId = targetId) else it }
+    // Appended after the target's own sub-folders — where the drop preview shows it. Keeping its
+    // old root sortOrder would drop it somewhere arbitrary among them.
+    val end = (folders.filter { it.parentId == targetId }.maxOfOrNull { it.sortOrder } ?: -1) + 1
+    return folders.map { if (it.id == folderId) it.copy(parentId = targetId, sortOrder = end) else it }
 }
 
 // Reorder root folders; move folderId to position before insertBeforeId (null = end)
@@ -455,7 +467,7 @@ fun FolderTreeItem(
             Icon(
                 imageVector = if (expanded && hasContent) Icons.Default.FolderOpen else Icons.Default.Folder,
                 contentDescription = null,
-                tint = StitchGreen,
+                tint = OrigamiAccents.ink,
                 modifier = Modifier.size(36.dp)
             )
             Spacer(Modifier.width(10.dp))
@@ -540,11 +552,10 @@ private fun NoteTreeItem(
     ) {
         Box(modifier = Modifier.size(66.dp)) // same width as folder chevron box, empty since notes have no children
         Icon(
-            // Same icon the type bubble uses, so a task list is recognisable before opening it.
-            if (NoteType.fromName(note.type) == NoteType.TASK_LIST) Icons.Default.Checklist
-            else Icons.Default.Description,
+            // Same icon the type bubble uses, so the kind is recognisable before opening.
+            NoteType.of(note).icon,
             contentDescription = null,
-            tint = StitchGreen,
+            tint = OrigamiAccents.ink,
             modifier = Modifier.size(36.dp)
         )
         Spacer(Modifier.width(10.dp))
@@ -660,16 +671,8 @@ fun FolderRadialMenu(
     onDismiss: () -> Unit
 ) {
     val density = LocalDensity.current
-    val radiusPx = with(density) { 90.dp.toPx() }
-    val halfBtn = with(density) { 28.dp.toPx() }
-
-    fun radialOffset(angleDeg: Double): IntOffset {
-        val rad = Math.toRadians(angleDeg)
-        return IntOffset(
-            x = (anchor.x + radiusPx * cos(rad) - halfBtn).roundToInt(),
-            y = (anchor.y + radiusPx * sin(rad) - halfBtn).roundToInt()
-        )
-    }
+    val radiusPx = with(density) { RadialRadius.toPx() }
+    val halfBtn = with(density) { (RadialButtonSize / 2).toPx() }
 
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
@@ -679,9 +682,21 @@ fun FolderRadialMenu(
         label = "radialScale"
     )
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        // The same ring as the Dashboard's, kept on screen the same way.
+        val center = with(density) {
+            clampRadialCenter(anchor, maxWidth.toPx(), maxHeight.toPx(), radiusPx + halfBtn + 8.dp.toPx())
+        }
+        fun radialOffset(angleDeg: Double): IntOffset {
+            val rad = Math.toRadians(angleDeg)
+            return IntOffset(
+                x = (center.x + radiusPx * cos(rad) - halfBtn).roundToInt(),
+                y = (center.y + radiusPx * sin(rad) - halfBtn).roundToInt()
+            )
+        }
+
         RadialButton(Icons.Default.Delete, "Delete", Color(0xFFDC2626), Color.White, scale, radialOffset(225.0), onDelete)
-        RadialButton(Icons.Default.Edit, "Rename", StitchGreen, OrigamiAccents.onAccent, scale, radialOffset(315.0), onRename)
+        RadialButton(Icons.Default.Edit, "Rename", OxygenAccent, OrigamiAccents.onAccent, scale, radialOffset(315.0), onRename)
     }
 }
 
@@ -705,6 +720,8 @@ fun AssignModeList(
     onDraggingOverBar: (Boolean) -> Unit = {},
     onNoteSortOrdersChange: (Map<Long, Long>) -> Unit = {}
 ) {
+    // Read here: the drop outlines below are drawn in a DrawScope, outside composition.
+    val accentInk = OrigamiAccents.ink
     fun effectiveFolderId(noteId: Long, originalFolderId: Long?): Long? =
         if (noteAssignments.containsKey(noteId)) noteAssignments[noteId] else originalFolderId
 
@@ -770,15 +787,105 @@ fun AssignModeList(
     val latestOnDraggingOverBar = rememberUpdatedState(onDraggingOverBar)
     val latestOnNoteSortOrdersChange = rememberUpdatedState(onNoteSortOrdersChange)
 
+    // ── Drop preview ─────────────────────────────────────────────────────────
+    // While something is dragged, the bounds the targets are measured against stay as they were
+    // when it was picked up. The preview slots open real space and push rows around; if the targets
+    // moved with them, a slot would chase the finger and flicker between two places.
+    val dragActive = draggingRootKey != null || draggingChildId != null || draggingNoteId != null
+    val draggedFolderId = draggingRootKey?.takeIf { it.startsWith("f_") }?.removePrefix("f_")?.toLongOrNull()
+        ?: draggingChildId
+    val draggedNoteId = draggingNoteId
+        ?: draggingRootKey?.takeIf { it.startsWith("n_") }?.removePrefix("n_")?.toLongOrNull()
+    val previewIcon = if (draggedNoteId != null) Icons.Default.Description else Icons.Default.Folder
+    val previewLabel = draggedFolderId?.let { id -> workingFolders.firstOrNull { it.id == id }?.name }
+        ?: draggedNoteId?.let { id -> notes.firstOrNull { it.id == id }?.title?.ifBlank { "(Untitled)" } }
+        ?: ""
+    // A root item being reordered — not hovering a folder it would go into.
+    val rootReorder = draggingRootKey != null && dropTargetId == null &&
+        noteHoveredPanelId == null && !noteHoveredDefault
+    // Dropping back between its current neighbours changes nothing, so no slot: the faded original
+    // already says where it is.
+    val rootNoop = draggingRootKey != null &&
+        rootOrder.getOrNull(rootOrder.indexOf(draggingRootKey) + 1) == insertBeforeRootKey
+    val childNoop = draggingChildId?.let { id ->
+        val dragged = workingFolders.firstOrNull { it.id == id }
+        if (dragged == null) false else {
+            val siblings = workingFolders.filter { it.parentId == dragged.parentId }.sortedBy { it.sortOrder }
+            val next = siblings.getOrNull(siblings.indexOfFirst { it.id == id } + 1)?.id
+            val parent = childNestTargetId ?: childInsertParentId
+            val before = if (childNestTargetId != null) null else childInsertBeforeId
+            parent == dragged.parentId && before == next
+        }
+    } ?: false
+    // The folder a dragged folder is about to land at the end of: nesting appends, and so does a
+    // reorder that found no row below it.
+    val endGroup: Long? = when {
+        childNoop -> null
+        draggingChildId != null && childNestTargetId != null -> childNestTargetId
+        draggingChildId != null && childInsertBeforeId == null -> childInsertParentId
+        draggingRootKey?.startsWith("f_") == true -> dropTargetId
+        else -> null
+    }
+
+    // ── Auto-scroll while dragging ───────────────────────────────────────────
+    // Near the top or bottom of the list a held item scrolls it. The targets' bounds are frozen at
+    // pick-up, so every search adds [dragScroll] — how far the content has moved since — and runs
+    // again after each step, because the finger may be holding still while the targets go by.
+    val listScroll = rememberScrollState()
+    var dragScroll by remember { mutableFloatStateOf(0f) }
+    var retarget by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val density = LocalDensity.current
+    val edgePx = with(density) { 64.dp.toPx() }
+    val stepPx = with(density) { 10.dp.toPx() }
+    val ghostHalfPx = with(density) { 28.dp.toPx() }
+    // The island bar floats over the bottom of the list, so the list's visible end is above it.
+    val barInsetPx = with(density) { BottomBarInset.toPx() }
+    LaunchedEffect(dragActive) {
+        dragScroll = 0f
+        while (dragActive) {
+            val y = ghostHalfPx + when {
+                draggingRootKey != null -> ghostRootY
+                draggingChildId != null -> ghostChildY
+                else -> ghostNoteY
+            }
+            val top = listTopY
+            val bottom = listTopY + listBoxHeight - barInsetPx
+            val noteHeld = draggingNoteId != null || draggingRootKey?.startsWith("n_") == true
+            val speed = when {
+                y < top + edgePx -> -((top + edgePx - y) / edgePx).coerceAtMost(1f) * stepPx
+                // Over the bar a note is being taken Home, so the list holds still there; a folder
+                // has no use for the bar and keeps scrolling at full speed.
+                noteHeld && y > bottom -> 0f
+                y > bottom - edgePx -> ((y - (bottom - edgePx)) / edgePx).coerceAtMost(1f) * stepPx
+                else -> 0f
+            }
+            if (speed != 0f) {
+                val moved = listScroll.scrollBy(speed)
+                if (moved != 0f) {
+                    dragScroll += moved
+                    retarget?.invoke()
+                }
+            }
+            withFrameNanos { }
+        }
+    }
+
+    /** Where a dragged note would sit among [folderNotes] once moved into [folderId], or -1. */
+    fun noteSlot(folderId: Long, folderNotes: List<Note>): Int {
+        val id = draggedNoteId ?: return -1
+        if (noteHoveredPanelId != folderId || folderNotes.any { it.id == id }) return -1
+        return notes.filter { n -> n.id == id || folderNotes.any { it.id == n.id } }.indexOfFirst { it.id == id }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         // Header
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.OpenWith, null, tint = StitchGreen, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.OpenWith, null, tint = OrigamiAccents.ink, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Assign Mode", color = StitchGreen, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text("Assign Mode", color = OrigamiAccents.ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Spacer(Modifier.weight(1f))
             Text("Hold ⇱ to drag", color = TextMuted, fontSize = 12.sp)
         }
@@ -795,7 +902,7 @@ fun AssignModeList(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(listScroll)
                     .padding(bottom = BottomBarInset),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -829,11 +936,10 @@ fun AssignModeList(
                         val hasContent = panel.subtree.isNotEmpty() || panelNotes.isNotEmpty()
 
                         val showInsertAbove =
-                            (insertBeforeRootKey == itemKey && draggingRootKey != null) ||
+                            (rootReorder && insertBeforeRootKey == itemKey && !rootNoop) ||
                             (childInsertParentId == null && childInsertBeforeId == panel.root.id && draggingChildId != null && childNestTargetId == null)
-                        if (showInsertAbove) {
-                            Box(Modifier.fillMaxWidth().height(2.dp).background(StitchGreen, RoundedCornerShape(1.dp)))
-                        }
+                        DropSlot(showInsertAbove, previewIcon, previewLabel, 0.dp, animate = dragActive, large = true)
+                        val contentShown = isExpanded && hasContent
 
                         Surface(
                             modifier = Modifier
@@ -841,15 +947,17 @@ fun AssignModeList(
                                 .onGloballyPositioned { coords ->
                                     val pos = coords.positionInRoot()
                                     val rect = Rect(offset = pos, size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
-                                    panelBounds[panel.root.id] = rect
-                                    rootItemBounds[itemKey] = rect
+                                    if (!dragActive) {
+                                        panelBounds[panel.root.id] = rect
+                                        rootItemBounds[itemKey] = rect
+                                    }
                                 }
                                 .graphicsLayer { alpha = if (isDraggingRoot) 0.15f else 1f }
                                 .then(when {
                                     isFolderDropTarget -> Modifier.drawWithContent {
                                         drawContent()
                                         drawRoundRect(
-                                            color = StitchGreen,
+                                            color = accentInk,
                                             style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 7f), 0f)),
                                             cornerRadius = CornerRadius(16.dp.toPx())
                                         )
@@ -857,7 +965,7 @@ fun AssignModeList(
                                     isNoteDropTarget -> Modifier.drawWithContent {
                                         drawContent()
                                         drawRoundRect(
-                                            color = StitchGreen,
+                                            color = accentInk,
                                             style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)),
                                             cornerRadius = CornerRadius(16.dp.toPx())
                                         )
@@ -874,7 +982,7 @@ fun AssignModeList(
                                         .fillMaxWidth()
                                         .onGloballyPositioned { coords ->
                                             val pos = coords.positionInRoot()
-                                            rootHeaderBounds[panel.root.id] = Rect(offset = pos, size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
+                                            if (!dragActive) rootHeaderBounds[panel.root.id] = Rect(offset = pos, size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
                                         }
                                         .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -906,7 +1014,7 @@ fun AssignModeList(
                                     Icon(
                                         imageVector = if (isExpanded && hasContent) Icons.Default.FolderOpen else Icons.Default.Folder,
                                         contentDescription = null,
-                                        tint = StitchGreen,
+                                        tint = OrigamiAccents.ink,
                                         modifier = Modifier.size(30.dp)
                                     )
                                     Spacer(Modifier.width(8.dp))
@@ -923,9 +1031,44 @@ fun AssignModeList(
                                         modifier = Modifier
                                             .size(72.dp)
                                             .pointerInput(itemKey) {
+                                                // This drag's target search: on every move, and again whenever auto-scroll moves
+                                                // the list under a finger that is holding still.
+                                                fun retargetThis() {
+                                                    if (draggingRootKey != itemKey) return
+                                                    val itemH = rootItemBounds[itemKey]?.height ?: 0f
+                                                    val ghostCenterY = ghostRootY + itemH / 2f + dragScroll
+
+                                                    var nested: Long? = null
+                                                    for ((fId, b) in panelBounds) {
+                                                        if (fId == panel.root.id) continue
+                                                        val nestTop = b.top + b.height * 0.25f
+                                                        val nestBot = b.bottom - b.height * 0.25f
+                                                        if (ghostCenterY in nestTop..nestBot) {
+                                                            nested = fId; break
+                                                        }
+                                                    }
+                                                    if (nested != null) {
+                                                        dropTargetId = nested
+                                                        insertBeforeRootKey = null
+                                                    } else {
+                                                        dropTargetId = null
+                                                        var foundBefore: String? = null
+                                                        val sortedItems = rootOrder
+                                                            .filter { it != itemKey }
+                                                            .mapNotNull { k -> rootItemBounds[k]?.let { b -> k to b } }
+                                                            .sortedBy { (_, b) -> b.top }
+                                                        for ((k, b) in sortedItems) {
+                                                            if (ghostCenterY < b.top + b.height / 2f) {
+                                                                foundBefore = k; break
+                                                            }
+                                                        }
+                                                        insertBeforeRootKey = foundBefore
+                                                    }
+                                                }
                                                 detectDragGesturesAfterLongPress(
                                                     onDragStart = { _ ->
                                                         if (draggingChildId == null && draggingNoteId == null) {
+                                                            retarget = ::retargetThis
                                                             draggingRootKey = itemKey
                                                             ghostRootY = rootItemBounds[itemKey]?.top ?: panelBounds[panel.root.id]?.top ?: 0f
                                                         }
@@ -934,35 +1077,7 @@ fun AssignModeList(
                                                         if (draggingRootKey == itemKey) {
                                                             change.consume()
                                                             ghostRootY += delta.y
-                                                            val itemH = rootItemBounds[itemKey]?.height ?: 0f
-                                                            val ghostCenterY = ghostRootY + itemH / 2f
-
-                                                            var nested: Long? = null
-                                                            for ((fId, b) in panelBounds) {
-                                                                if (fId == panel.root.id) continue
-                                                                val nestTop = b.top + b.height * 0.25f
-                                                                val nestBot = b.bottom - b.height * 0.25f
-                                                                if (ghostCenterY in nestTop..nestBot) {
-                                                                    nested = fId; break
-                                                                }
-                                                            }
-                                                            if (nested != null) {
-                                                                dropTargetId = nested
-                                                                insertBeforeRootKey = null
-                                                            } else {
-                                                                dropTargetId = null
-                                                                var foundBefore: String? = null
-                                                                val sortedItems = rootOrder
-                                                                    .filter { it != itemKey }
-                                                                    .mapNotNull { k -> rootItemBounds[k]?.let { b -> k to b } }
-                                                                    .sortedBy { (_, b) -> b.top }
-                                                                for ((k, b) in sortedItems) {
-                                                                    if (ghostCenterY < b.top + b.height / 2f) {
-                                                                        foundBefore = k; break
-                                                                    }
-                                                                }
-                                                                insertBeforeRootKey = foundBefore
-                                                            }
+                                                            retargetThis()
                                                         }
                                                     },
                                                     onDragEnd = {
@@ -990,9 +1105,11 @@ fun AssignModeList(
                                                             }
                                                         }
                                                         draggingRootKey = null; dropTargetId = null; insertBeforeRootKey = null
+                                                        retarget = null
                                                     },
                                                     onDragCancel = {
                                                         draggingRootKey = null; dropTargetId = null; insertBeforeRootKey = null
+                                                        retarget = null
                                                     }
                                                 )
                                             },
@@ -1001,6 +1118,14 @@ fun AssignModeList(
                                         Icon(Icons.Default.OpenWith, "Drag panel", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
                                     }
                                 }
+
+                                // A target whose content is hidden still shows where the drop goes.
+                                DropSlot(
+                                    visible = !contentShown && (endGroup == panel.root.id ||
+                                        noteSlot(panel.root.id, panelNotes) >= 0),
+                                    icon = previewIcon, label = previewLabel,
+                                    startPadding = 16.dp, animate = dragActive
+                                )
 
                                 // ── Collapsible content (subfolders + notes) ──
                                 AnimatedVisibility(
@@ -1027,6 +1152,13 @@ fun AssignModeList(
                                                     anc = latestFolders.value.firstOrNull { it.id == anc }?.parentId
                                                 }
                                             }
+                                            // Last row of the group a folder is landing at the end of (a folder
+                                            // with no sub-folders ends at its own row), and that group's indent.
+                                            val endRow = endGroup?.let { g ->
+                                                subtreeEndIndex[g] ?: flatChildren.indexOfFirst { it.first.id == g }
+                                            } ?: -1
+                                            val endDepth = if (endGroup == panel.root.id) 0
+                                                else (flatChildren.firstOrNull { (f, _) -> f.id == endGroup }?.second?.plus(1) ?: 0)
 
                                             flatChildren.forEachIndexed { flatIdx, (child, depth) ->
                                                 val isDraggingThisChild = draggingChildId == child.id
@@ -1039,28 +1171,21 @@ fun AssignModeList(
                                                     childInsertBeforeId == child.id
                                                 val startPadding = (16 + depth * 24).dp
 
-                                                if (showInsertAboveChild) {
-                                                    Box(
-                                                        Modifier.fillMaxWidth()
-                                                            .padding(start = startPadding)
-                                                            .height(2.dp)
-                                                            .background(StitchGreen, RoundedCornerShape(1.dp))
-                                                    )
-                                                }
+                                                DropSlot(showInsertAboveChild && !childNoop, previewIcon, previewLabel, startPadding, animate = dragActive)
 
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .onGloballyPositioned { coords ->
                                                             val pos = coords.positionInRoot()
-                                                            childBounds[child.id] = Rect(offset = pos, size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
+                                                            if (!dragActive) childBounds[child.id] = Rect(offset = pos, size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
                                                         }
                                                         .graphicsLayer { alpha = if (isDraggingThisChild) 0.15f else 1f }
                                                         .then(when {
                                                             isNestTarget -> Modifier.drawWithContent {
                                                                 drawContent()
                                                                 drawRoundRect(
-                                                                    color = StitchGreen,
+                                                                    color = accentInk,
                                                                     style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 4f), 0f)),
                                                                     cornerRadius = CornerRadius(6.dp.toPx())
                                                                 )
@@ -1068,7 +1193,7 @@ fun AssignModeList(
                                                             isNoteChildTarget -> Modifier.drawWithContent {
                                                                 drawContent()
                                                                 drawRoundRect(
-                                                                    color = StitchGreen,
+                                                                    color = accentInk,
                                                                     style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 4f), 0f)),
                                                                     cornerRadius = CornerRadius(6.dp.toPx())
                                                                 )
@@ -1081,7 +1206,7 @@ fun AssignModeList(
                                                 ) {
                                                     Icon(
                                                         Icons.Default.Folder, null,
-                                                        tint = StitchGreen.copy(alpha = if (depth == 0) 0.65f else 0.45f),
+                                                        tint = OrigamiAccents.ink.copy(alpha = if (depth == 0) 0.65f else 0.45f),
                                                         modifier = Modifier.size(if (depth == 0) 24.dp else 21.dp)
                                                     )
                                                     Text(child.name, color = TextMuted, fontSize = 19.sp, modifier = Modifier.weight(1f))
@@ -1089,9 +1214,83 @@ fun AssignModeList(
                                                         modifier = Modifier
                                                             .size(60.dp)
                                                             .pointerInput(child.id) {
+                                                                // This drag's target search: on every move, and again whenever auto-scroll moves
+                                                                // the list under a finger that is holding still.
+                                                                fun retargetThis() {
+                                                                    if (draggingChildId != child.id) return
+                                                                    val childH = childBounds[child.id]?.height ?: 0f
+                                                                    val ghostCenterY = ghostChildY + childH / 2f + dragScroll
+                                                                    val currentFolders = latestFolders.value
+
+                                                                    // Check for nest target: middle 50% of any root header or child row
+                                                                    var nestTarget: Long? = null
+                                                                    for ((rootId, b) in rootHeaderBounds) {
+                                                                        if (rootId == child.id) continue
+                                                                        if (ghostCenterY in (b.top + b.height * 0.25f)..(b.bottom - b.height * 0.25f)) {
+                                                                            nestTarget = rootId; break
+                                                                        }
+                                                                    }
+                                                                    if (nestTarget == null) {
+                                                                        for ((rowId, b) in childBounds) {
+                                                                            if (rowId == child.id) continue
+                                                                            // Skip descendants of the dragged folder
+                                                                            var isDesc = false
+                                                                            var anc = currentFolders.firstOrNull { it.id == rowId }?.parentId
+                                                                            while (anc != null) {
+                                                                                if (anc == child.id) { isDesc = true; break }
+                                                                                anc = currentFolders.firstOrNull { it.id == anc }?.parentId
+                                                                            }
+                                                                            if (isDesc) continue
+                                                                            if (ghostCenterY in (b.top + b.height * 0.25f)..(b.bottom - b.height * 0.25f)) {
+                                                                                nestTarget = rowId; break
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    childNestTargetId = nestTarget
+
+                                                                    if (nestTarget == null) {
+                                                                        // Determine insert parent + before-id
+                                                                        var foundPanel: Long? = null
+                                                                        for ((rootId, b) in panelBounds) {
+                                                                            if (ghostCenterY in b.top..b.bottom) { foundPanel = rootId; break }
+                                                                        }
+                                                                        if (foundPanel == null) {
+                                                                            // Outside all panels → promote to root
+                                                                            childInsertParentId = null
+                                                                            val currentPanels = buildPanels(currentFolders)
+                                                                            var foundBefore: Long? = null
+                                                                            for (p in currentPanels) {
+                                                                                val b = panelBounds[p.root.id] ?: continue
+                                                                                if (ghostCenterY < b.top + b.height / 2f) { foundBefore = p.root.id; break }
+                                                                            }
+                                                                            childInsertBeforeId = foundBefore
+                                                                        } else {
+                                                                            // Inside a panel: pick insert slot from visible rows
+                                                                            val subtreeIds = getAllSubtreeIds(foundPanel, currentFolders)
+                                                                            val rows = childBounds
+                                                                                .filter { (id, _) -> subtreeIds.contains(id) && id != child.id }
+                                                                                .entries.sortedBy { (_, b) -> b.top }
+                                                                            var tParent: Long? = foundPanel
+                                                                            var iBefore: Long? = null
+                                                                            for (ri in rows.indices) {
+                                                                                val (rowId, rowB) = rows[ri]
+                                                                                val rowFolder = currentFolders.firstOrNull { it.id == rowId } ?: continue
+                                                                                if (ghostCenterY < rowB.top + rowB.height / 2f) {
+                                                                                    tParent = rowFolder.parentId; iBefore = rowId; break
+                                                                                }
+                                                                                if (ri == rows.lastIndex) {
+                                                                                    tParent = rowFolder.parentId; iBefore = null
+                                                                                }
+                                                                            }
+                                                                            childInsertParentId = tParent
+                                                                            childInsertBeforeId = iBefore
+                                                                        }
+                                                                    }
+                                                                }
                                                                 detectDragGesturesAfterLongPress(
                                                                     onDragStart = { _ ->
                                                                         if (draggingRootKey == null && draggingNoteId == null) {
+                                                                            retarget = ::retargetThis
                                                                             draggingChildId = child.id
                                                                             ghostChildY = childBounds[child.id]?.top ?: 0f
                                                                             childNestTargetId = null
@@ -1103,74 +1302,7 @@ fun AssignModeList(
                                                                         if (draggingChildId == child.id) {
                                                                             change.consume()
                                                                             ghostChildY += delta.y
-                                                                            val childH = childBounds[child.id]?.height ?: 0f
-                                                                            val ghostCenterY = ghostChildY + childH / 2f
-                                                                            val currentFolders = latestFolders.value
-
-                                                                            // Check for nest target: middle 50% of any root header or child row
-                                                                            var nestTarget: Long? = null
-                                                                            for ((rootId, b) in rootHeaderBounds) {
-                                                                                if (rootId == child.id) continue
-                                                                                if (ghostCenterY in (b.top + b.height * 0.25f)..(b.bottom - b.height * 0.25f)) {
-                                                                                    nestTarget = rootId; break
-                                                                                }
-                                                                            }
-                                                                            if (nestTarget == null) {
-                                                                                for ((rowId, b) in childBounds) {
-                                                                                    if (rowId == child.id) continue
-                                                                                    // Skip descendants of the dragged folder
-                                                                                    var isDesc = false
-                                                                                    var anc = currentFolders.firstOrNull { it.id == rowId }?.parentId
-                                                                                    while (anc != null) {
-                                                                                        if (anc == child.id) { isDesc = true; break }
-                                                                                        anc = currentFolders.firstOrNull { it.id == anc }?.parentId
-                                                                                    }
-                                                                                    if (isDesc) continue
-                                                                                    if (ghostCenterY in (b.top + b.height * 0.25f)..(b.bottom - b.height * 0.25f)) {
-                                                                                        nestTarget = rowId; break
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                            childNestTargetId = nestTarget
-
-                                                                            if (nestTarget == null) {
-                                                                                // Determine insert parent + before-id
-                                                                                var foundPanel: Long? = null
-                                                                                for ((rootId, b) in panelBounds) {
-                                                                                    if (ghostCenterY in b.top..b.bottom) { foundPanel = rootId; break }
-                                                                                }
-                                                                                if (foundPanel == null) {
-                                                                                    // Outside all panels → promote to root
-                                                                                    childInsertParentId = null
-                                                                                    val currentPanels = buildPanels(currentFolders)
-                                                                                    var foundBefore: Long? = null
-                                                                                    for (p in currentPanels) {
-                                                                                        val b = panelBounds[p.root.id] ?: continue
-                                                                                        if (ghostCenterY < b.top + b.height / 2f) { foundBefore = p.root.id; break }
-                                                                                    }
-                                                                                    childInsertBeforeId = foundBefore
-                                                                                } else {
-                                                                                    // Inside a panel: pick insert slot from visible rows
-                                                                                    val subtreeIds = getAllSubtreeIds(foundPanel, currentFolders)
-                                                                                    val rows = childBounds
-                                                                                        .filter { (id, _) -> subtreeIds.contains(id) && id != child.id }
-                                                                                        .entries.sortedBy { (_, b) -> b.top }
-                                                                                    var tParent: Long? = foundPanel
-                                                                                    var iBefore: Long? = null
-                                                                                    for (ri in rows.indices) {
-                                                                                        val (rowId, rowB) = rows[ri]
-                                                                                        val rowFolder = currentFolders.firstOrNull { it.id == rowId } ?: continue
-                                                                                        if (ghostCenterY < rowB.top + rowB.height / 2f) {
-                                                                                            tParent = rowFolder.parentId; iBefore = rowId; break
-                                                                                        }
-                                                                                        if (ri == rows.lastIndex) {
-                                                                                            tParent = rowFolder.parentId; iBefore = null
-                                                                                        }
-                                                                                    }
-                                                                                    childInsertParentId = tParent
-                                                                                    childInsertBeforeId = iBefore
-                                                                                }
-                                                                            }
+                                                                            retargetThis()
                                                                         }
                                                                     },
                                                                     onDragEnd = {
@@ -1185,10 +1317,12 @@ fun AssignModeList(
                                                                         }
                                                                         draggingChildId = null; childNestTargetId = null
                                                                         childInsertParentId = null; childInsertBeforeId = null
+                                                                        retarget = null
                                                                     },
                                                                     onDragCancel = {
                                                                         draggingChildId = null; childNestTargetId = null
                                                                         childInsertParentId = null; childInsertBeforeId = null
+                                                                        retarget = null
                                                                     }
                                                                 )
                                                             },
@@ -1203,20 +1337,52 @@ fun AssignModeList(
                                                     if (noteAssignments.containsKey(note.id)) noteAssignments[note.id] == child.id
                                                     else note.folderId == child.id
                                                 }
-                                                subNotes.forEach { subNote ->
+                                                val subSlot = noteSlot(child.id, subNotes)
+                                                subNotes.forEachIndexed { subIdx, subNote ->
+                                                    DropSlot(subSlot == subIdx, previewIcon, previewLabel, startPadding + 16.dp, animate = dragActive)
                                                     val isDraggingThisSubNote = draggingNoteId == subNote.id
                                                     Row(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
                                                             .onGloballyPositioned { coords ->
                                                                 val pos = coords.positionInRoot()
-                                                                noteBounds[subNote.id] = Rect(offset = pos, size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
+                                                                if (!dragActive) noteBounds[subNote.id] = Rect(offset = pos, size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
                                                             }
                                                             .graphicsLayer { alpha = if (isDraggingThisSubNote) 0.15f else 1f }
                                                             .pointerInput(subNote.id) {
+                                                                // This drag's target search: on every move, and again whenever auto-scroll moves
+                                                                // the list under a finger that is holding still.
+                                                                fun retargetThis() {
+                                                                    if (draggingNoteId != subNote.id) return
+                                                                    val noteH = noteBounds[subNote.id]?.height ?: 48f
+                                                                    val ghostCenterY = ghostNoteY + noteH / 2f + dragScroll
+                                                                    var found: Long? = null
+                                                                    for ((panelId, b) in panelBounds) {
+                                                                        if (ghostCenterY >= b.top && ghostCenterY <= b.bottom) {
+                                                                            found = panelId; break
+                                                                        }
+                                                                    }
+                                                                    if (found == null) {
+                                                                        for ((childFolderId, b) in childBounds) {
+                                                                            if (ghostCenterY in (b.top + b.height * 0.25f)..(b.bottom - b.height * 0.25f)) {
+                                                                                found = childFolderId; break
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    noteHoveredPanelId = found
+                                                                    val inCurrentPanel = panelBounds[panel.root.id]?.let { b ->
+                                                                        ghostCenterY >= b.top && ghostCenterY <= b.bottom
+                                                                    } ?: false
+                                                                    val newDefault = found == null && !inCurrentPanel
+                                                                    if (newDefault != noteHoveredDefault) {
+                                                                        noteHoveredDefault = newDefault
+                                                                        latestOnDraggingOverBar.value(newDefault)
+                                                                    }
+                                                                }
                                                                 detectDragGesturesAfterLongPress(
                                                                     onDragStart = { _ ->
                                                                         if (draggingRootKey == null && draggingChildId == null) {
+                                                                            retarget = ::retargetThis
                                                                             draggingNoteId = subNote.id
                                                                             ghostNoteY = noteBounds[subNote.id]?.top ?: 0f
                                                                             noteHoveredPanelId = null
@@ -1226,30 +1392,7 @@ fun AssignModeList(
                                                                         if (draggingNoteId == subNote.id) {
                                                                             change.consume()
                                                                             ghostNoteY += delta.y
-                                                                            val noteH = noteBounds[subNote.id]?.height ?: 48f
-                                                                            val ghostCenterY = ghostNoteY + noteH / 2f
-                                                                            var found: Long? = null
-                                                                            for ((panelId, b) in panelBounds) {
-                                                                                if (ghostCenterY >= b.top && ghostCenterY <= b.bottom) {
-                                                                                    found = panelId; break
-                                                                                }
-                                                                            }
-                                                                            if (found == null) {
-                                                                                for ((childFolderId, b) in childBounds) {
-                                                                                    if (ghostCenterY in (b.top + b.height * 0.25f)..(b.bottom - b.height * 0.25f)) {
-                                                                                        found = childFolderId; break
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                            noteHoveredPanelId = found
-                                                                            val inCurrentPanel = panelBounds[panel.root.id]?.let { b ->
-                                                                                ghostCenterY >= b.top && ghostCenterY <= b.bottom
-                                                                            } ?: false
-                                                                            val newDefault = found == null && !inCurrentPanel
-                                                                            if (newDefault != noteHoveredDefault) {
-                                                                                noteHoveredDefault = newDefault
-                                                                                latestOnDraggingOverBar.value(newDefault)
-                                                                            }
+                                                                            retargetThis()
                                                                         }
                                                                     },
                                                                     onDragEnd = {
@@ -1265,10 +1408,12 @@ fun AssignModeList(
                                                                         }
                                                                         if (toDefault) latestOnDraggingOverBar.value(false)
                                                                         draggingNoteId = null; noteHoveredPanelId = null; noteHoveredDefault = false
+                                                                        retarget = null
                                                                     },
                                                                     onDragCancel = {
                                                                         if (noteHoveredDefault) latestOnDraggingOverBar.value(false)
                                                                         draggingNoteId = null; noteHoveredPanelId = null; noteHoveredDefault = false
+                                                                        retarget = null
                                                                     }
                                                                 )
                                                             }
@@ -1276,7 +1421,7 @@ fun AssignModeList(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                     ) {
-                                                        Icon(Icons.Default.Description, null, tint = StitchGreen.copy(alpha = 0.6f), modifier = Modifier.size(19.dp))
+                                                        Icon(Icons.Default.Description, null, tint = OrigamiAccents.ink.copy(alpha = 0.6f), modifier = Modifier.size(19.dp))
                                                         Text(
                                                             text = subNote.title.ifBlank { "(Untitled)" },
                                                             color = TextMuted,
@@ -1285,46 +1430,76 @@ fun AssignModeList(
                                                             overflow = TextOverflow.Ellipsis,
                                                             modifier = Modifier.weight(1f)
                                                         )
-                                                        Icon(Icons.Default.OpenWith, null, tint = StitchGreen.copy(alpha = 0.4f), modifier = Modifier.size(21.dp))
+                                                        Icon(Icons.Default.OpenWith, null, tint = OrigamiAccents.ink.copy(alpha = 0.4f), modifier = Modifier.size(21.dp))
                                                     }
                                                 }
 
-                                                // End-of-group insert line: after the last descendant of childInsertParentId
-                                                if (childNestTargetId == null && childInsertBeforeId == null &&
-                                                    childInsertParentId != null && draggingChildId != null &&
-                                                    subtreeEndIndex[childInsertParentId] == flatIdx) {
-                                                    val lineDepth = if (childInsertParentId == panel.root.id) 0
-                                                        else (flatChildren.firstOrNull { (f, _) -> f.id == childInsertParentId }?.second?.plus(1) ?: 0)
-                                                    Box(
-                                                        Modifier.fillMaxWidth()
-                                                            .padding(start = (16 + lineDepth * 24).dp)
-                                                            .height(2.dp)
-                                                            .background(StitchGreen, RoundedCornerShape(1.dp))
-                                                    )
-                                                }
+                                                DropSlot(subSlot == subNotes.size, previewIcon, previewLabel, startPadding + 16.dp, animate = dragActive)
+
+                                                // End of a group: where a folder lands when it is nested into the
+                                                // group's folder or dropped after its last row.
+                                                DropSlot(endRow == flatIdx, previewIcon, previewLabel, (16 + endDepth * 24).dp, animate = dragActive)
                                             }
                                         }
 
+                                        if (flatChildren.isEmpty()) {
+                                            DropSlot(endGroup == panel.root.id, previewIcon, previewLabel, 16.dp, animate = dragActive)
+                                        }
+
                                         // ── Note rows ─────────────────────────
+                                        val panelSlot = noteSlot(panel.root.id, panelNotes)
                                         if (panelNotes.isNotEmpty()) {
                                             HorizontalDivider(
                                                 color = TreeLineColor.copy(alpha = 0.3f),
                                                 modifier = Modifier.padding(horizontal = 12.dp)
                                             )
-                                            panelNotes.forEach { note ->
+                                        }
+                                        panelNotes.forEachIndexed { noteIdx, note ->
+                                                DropSlot(panelSlot == noteIdx, previewIcon, previewLabel, 52.dp, animate = dragActive)
                                                 val isDraggingThisNote = draggingNoteId == note.id
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .onGloballyPositioned { coords ->
                                                             val pos = coords.positionInRoot()
-                                                            noteBounds[note.id] = Rect(offset = pos, size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
+                                                            if (!dragActive) noteBounds[note.id] = Rect(offset = pos, size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
                                                         }
                                                         .graphicsLayer { alpha = if (isDraggingThisNote) 0.15f else 1f }
                                                         .pointerInput(note.id) {
+                                                            // This drag's target search: on every move, and again whenever auto-scroll moves
+                                                            // the list under a finger that is holding still.
+                                                            fun retargetThis() {
+                                                                if (draggingNoteId != note.id) return
+                                                                val noteH = noteBounds[note.id]?.height ?: 48f
+                                                                val ghostCenterY = ghostNoteY + noteH / 2f + dragScroll
+                                                                var found: Long? = null
+                                                                for ((panelId, b) in panelBounds) {
+                                                                    if (panelId == panel.root.id) continue
+                                                                    if (ghostCenterY >= b.top && ghostCenterY <= b.bottom) {
+                                                                        found = panelId; break
+                                                                    }
+                                                                }
+                                                                if (found == null) {
+                                                                    for ((childId, b) in childBounds) {
+                                                                        if (ghostCenterY in (b.top + b.height * 0.25f)..(b.bottom - b.height * 0.25f)) {
+                                                                            found = childId; break
+                                                                        }
+                                                                    }
+                                                                }
+                                                                noteHoveredPanelId = found
+                                                                val inCurrentPanel = panelBounds[panel.root.id]?.let { b ->
+                                                                    ghostCenterY >= b.top && ghostCenterY <= b.bottom
+                                                                } ?: false
+                                                                val newDefault = found == null && !inCurrentPanel
+                                                                if (newDefault != noteHoveredDefault) {
+                                                                    noteHoveredDefault = newDefault
+                                                                    latestOnDraggingOverBar.value(newDefault)
+                                                                }
+                                                            }
                                                             detectDragGesturesAfterLongPress(
                                                                 onDragStart = { _ ->
                                                                     if (draggingRootKey == null && draggingChildId == null) {
+                                                                        retarget = ::retargetThis
                                                                         draggingNoteId = note.id
                                                                         ghostNoteY = noteBounds[note.id]?.top ?: 0f
                                                                         noteHoveredPanelId = null
@@ -1334,31 +1509,7 @@ fun AssignModeList(
                                                                     if (draggingNoteId == note.id) {
                                                                         change.consume()
                                                                         ghostNoteY += delta.y
-                                                                        val noteH = noteBounds[note.id]?.height ?: 48f
-                                                                        val ghostCenterY = ghostNoteY + noteH / 2f
-                                                                        var found: Long? = null
-                                                                        for ((panelId, b) in panelBounds) {
-                                                                            if (panelId == panel.root.id) continue
-                                                                            if (ghostCenterY >= b.top && ghostCenterY <= b.bottom) {
-                                                                                found = panelId; break
-                                                                            }
-                                                                        }
-                                                                        if (found == null) {
-                                                                            for ((childId, b) in childBounds) {
-                                                                                if (ghostCenterY in (b.top + b.height * 0.25f)..(b.bottom - b.height * 0.25f)) {
-                                                                                    found = childId; break
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                        noteHoveredPanelId = found
-                                                                        val inCurrentPanel = panelBounds[panel.root.id]?.let { b ->
-                                                                            ghostCenterY >= b.top && ghostCenterY <= b.bottom
-                                                                        } ?: false
-                                                                        val newDefault = found == null && !inCurrentPanel
-                                                                        if (newDefault != noteHoveredDefault) {
-                                                                            noteHoveredDefault = newDefault
-                                                                            latestOnDraggingOverBar.value(newDefault)
-                                                                        }
+                                                                        retargetThis()
                                                                     }
                                                                 },
                                                                 onDragEnd = {
@@ -1374,10 +1525,12 @@ fun AssignModeList(
                                                                     }
                                                                     if (toDefault) latestOnDraggingOverBar.value(false)
                                                                     draggingNoteId = null; noteHoveredPanelId = null; noteHoveredDefault = false
+                                                                    retarget = null
                                                                 },
                                                                 onDragCancel = {
                                                                     if (noteHoveredDefault) latestOnDraggingOverBar.value(false)
                                                                     draggingNoteId = null; noteHoveredPanelId = null; noteHoveredDefault = false
+                                                                    retarget = null
                                                                 }
                                                             )
                                                         }
@@ -1385,7 +1538,7 @@ fun AssignModeList(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Description, null, tint = StitchGreen.copy(alpha = 0.6f), modifier = Modifier.size(21.dp))
+                                                    Icon(Icons.Default.Description, null, tint = OrigamiAccents.ink.copy(alpha = 0.6f), modifier = Modifier.size(21.dp))
                                                     Text(
                                                         text = note.title.ifBlank { "(Untitled)" },
                                                         color = TextMuted,
@@ -1394,10 +1547,10 @@ fun AssignModeList(
                                                         overflow = TextOverflow.Ellipsis,
                                                         modifier = Modifier.weight(1f)
                                                     )
-                                                    Icon(Icons.Default.OpenWith, null, tint = StitchGreen.copy(alpha = 0.4f), modifier = Modifier.size(24.dp))
+                                                    Icon(Icons.Default.OpenWith, null, tint = OrigamiAccents.ink.copy(alpha = 0.4f), modifier = Modifier.size(24.dp))
                                                 }
                                             }
-                                        }
+                                        DropSlot(panelSlot == panelNotes.size, previewIcon, previewLabel, 52.dp, animate = dragActive)
 
                                         Spacer(Modifier.height(2.dp))
                                     }
@@ -1411,16 +1564,17 @@ fun AssignModeList(
                             if (noteId != null && note != null) {
                                 val isDraggingThisNote = draggingRootKey == itemKey
 
-                                if (insertBeforeRootKey == itemKey && draggingRootKey != null) {
-                                    Box(Modifier.fillMaxWidth().height(2.dp).background(StitchGreen, RoundedCornerShape(1.dp)))
-                                }
+                                DropSlot(
+                                    rootReorder && insertBeforeRootKey == itemKey && !rootNoop,
+                                    previewIcon, previewLabel, 0.dp, animate = dragActive, large = true
+                                )
 
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .onGloballyPositioned { coords ->
                                             val pos = coords.positionInRoot()
-                                            rootItemBounds[itemKey] = Rect(offset = pos, size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
+                                            if (!dragActive) rootItemBounds[itemKey] = Rect(offset = pos, size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
                                         }
                                         .graphicsLayer { alpha = if (isDraggingThisNote) 0.15f else 1f },
                                     shape = RoundedCornerShape(16.dp),
@@ -1433,7 +1587,7 @@ fun AssignModeList(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Box(Modifier.size(60.dp))
-                                        Icon(Icons.Default.Description, null, tint = StitchGreen, modifier = Modifier.size(30.dp))
+                                        Icon(Icons.Default.Description, null, tint = OrigamiAccents.ink, modifier = Modifier.size(30.dp))
                                         Spacer(Modifier.width(8.dp))
                                         Text(
                                             text = note.title.ifBlank { "(Untitled)" },
@@ -1448,9 +1602,56 @@ fun AssignModeList(
                                             modifier = Modifier
                                                 .size(72.dp)
                                                 .pointerInput(itemKey) {
+                                                    // This drag's target search: on every move, and again whenever auto-scroll moves
+                                                    // the list under a finger that is holding still.
+                                                    fun retargetThis() {
+                                                        if (draggingRootKey != itemKey) return
+                                                        val noteH = rootItemBounds[itemKey]?.height ?: 48f
+                                                        val ghostCenterY = ghostRootY + noteH / 2f + dragScroll
+
+                                                        var assignTarget: Long? = null
+                                                        for ((fId, b) in panelBounds) {
+                                                            if (ghostCenterY in (b.top + b.height * 0.25f)..(b.bottom - b.height * 0.25f)) {
+                                                                assignTarget = fId; break
+                                                            }
+                                                        }
+                                                        if (assignTarget == null) {
+                                                            for ((childId, b) in childBounds) {
+                                                                if (ghostCenterY in (b.top + b.height * 0.25f)..(b.bottom - b.height * 0.25f)) {
+                                                                    assignTarget = childId; break
+                                                                }
+                                                            }
+                                                        }
+                                                        if (assignTarget != null) {
+                                                            noteHoveredPanelId = assignTarget
+                                                            insertBeforeRootKey = null
+                                                            if (noteHoveredDefault) { noteHoveredDefault = false; latestOnDraggingOverBar.value(false) }
+                                                        } else {
+                                                            noteHoveredPanelId = null
+                                                            val newDefault = listBoxHeight > 0f && ghostCenterY - dragScroll > listTopY + listBoxHeight
+                                                            if (newDefault != noteHoveredDefault) {
+                                                                noteHoveredDefault = newDefault
+                                                                latestOnDraggingOverBar.value(newDefault)
+                                                            }
+                                                            if (!newDefault) {
+                                                                var foundBefore: String? = null
+                                                                val sortedItems = rootOrder
+                                                                    .filter { it != itemKey }
+                                                                    .mapNotNull { k -> rootItemBounds[k]?.let { b -> k to b } }
+                                                                    .sortedBy { (_, b) -> b.top }
+                                                                for ((k, b) in sortedItems) {
+                                                                    if (ghostCenterY < b.top + b.height / 2f) {
+                                                                        foundBefore = k; break
+                                                                    }
+                                                                }
+                                                                insertBeforeRootKey = foundBefore
+                                                            }
+                                                        }
+                                                    }
                                                     detectDragGesturesAfterLongPress(
                                                         onDragStart = { _ ->
                                                             if (draggingChildId == null && draggingNoteId == null) {
+                                                                retarget = ::retargetThis
                                                                 draggingRootKey = itemKey
                                                                 ghostRootY = rootItemBounds[itemKey]?.top ?: 0f
                                                                 noteHoveredPanelId = null
@@ -1460,47 +1661,7 @@ fun AssignModeList(
                                                             if (draggingRootKey == itemKey) {
                                                                 change.consume()
                                                                 ghostRootY += delta.y
-                                                                val noteH = rootItemBounds[itemKey]?.height ?: 48f
-                                                                val ghostCenterY = ghostRootY + noteH / 2f
-
-                                                                var assignTarget: Long? = null
-                                                                for ((fId, b) in panelBounds) {
-                                                                    if (ghostCenterY in (b.top + b.height * 0.25f)..(b.bottom - b.height * 0.25f)) {
-                                                                        assignTarget = fId; break
-                                                                    }
-                                                                }
-                                                                if (assignTarget == null) {
-                                                                    for ((childId, b) in childBounds) {
-                                                                        if (ghostCenterY in (b.top + b.height * 0.25f)..(b.bottom - b.height * 0.25f)) {
-                                                                            assignTarget = childId; break
-                                                                        }
-                                                                    }
-                                                                }
-                                                                if (assignTarget != null) {
-                                                                    noteHoveredPanelId = assignTarget
-                                                                    insertBeforeRootKey = null
-                                                                    if (noteHoveredDefault) { noteHoveredDefault = false; latestOnDraggingOverBar.value(false) }
-                                                                } else {
-                                                                    noteHoveredPanelId = null
-                                                                    val newDefault = listBoxHeight > 0f && ghostCenterY > listTopY + listBoxHeight
-                                                                    if (newDefault != noteHoveredDefault) {
-                                                                        noteHoveredDefault = newDefault
-                                                                        latestOnDraggingOverBar.value(newDefault)
-                                                                    }
-                                                                    if (!newDefault) {
-                                                                        var foundBefore: String? = null
-                                                                        val sortedItems = rootOrder
-                                                                            .filter { it != itemKey }
-                                                                            .mapNotNull { k -> rootItemBounds[k]?.let { b -> k to b } }
-                                                                            .sortedBy { (_, b) -> b.top }
-                                                                        for ((k, b) in sortedItems) {
-                                                                            if (ghostCenterY < b.top + b.height / 2f) {
-                                                                                foundBefore = k; break
-                                                                            }
-                                                                        }
-                                                                        insertBeforeRootKey = foundBefore
-                                                                    }
-                                                                }
+                                                                retargetThis()
                                                             }
                                                         },
                                                         onDragEnd = {
@@ -1532,17 +1693,19 @@ fun AssignModeList(
                                                             }
                                                             noteHoveredDefault = false
                                                             draggingRootKey = null; noteHoveredPanelId = null; insertBeforeRootKey = null
+                                                            retarget = null
                                                         },
                                                         onDragCancel = {
                                                             if (noteHoveredDefault) latestOnDraggingOverBar.value(false)
                                                             noteHoveredDefault = false
                                                             draggingRootKey = null; noteHoveredPanelId = null; insertBeforeRootKey = null
+                                                            retarget = null
                                                         }
                                                     )
                                                 },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(Icons.Default.OpenWith, "Drag note", tint = StitchGreen.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
+                                            Icon(Icons.Default.OpenWith, "Drag note", tint = OrigamiAccents.ink.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
                                         }
                                     }
                                 }
@@ -1552,11 +1715,9 @@ fun AssignModeList(
                 }
 
                 val showInsertEnd =
-                    (insertBeforeRootKey == null && draggingRootKey != null) ||
+                    (rootReorder && insertBeforeRootKey == null && !rootNoop) ||
                     (childInsertParentId == null && childInsertBeforeId == null && draggingChildId != null && childNestTargetId == null)
-                if (showInsertEnd) {
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(StitchGreen, RoundedCornerShape(1.dp)))
-                }
+                DropSlot(showInsertEnd, previewIcon, previewLabel, 0.dp, animate = dragActive, large = true)
             }
 
             // ── Root folder panel ghost ──────────────────────────────────────
@@ -1570,7 +1731,7 @@ fun AssignModeList(
                             .offset { IntOffset(0, (ghostRootY - listTopY).roundToInt()) },
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.5.dp, StitchGreen),
+                        border = BorderStroke(1.5.dp, OrigamiAccents.ink),
                         shadowElevation = 10.dp
                     ) {
                         Row(
@@ -1578,9 +1739,9 @@ fun AssignModeList(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.FolderOpen, null, tint = StitchGreen, modifier = Modifier.size(24.dp))
+                            Icon(Icons.Default.FolderOpen, null, tint = OrigamiAccents.ink, modifier = Modifier.size(24.dp))
                             Text(ghostPanel.root.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            Icon(Icons.Default.OpenWith, null, tint = StitchGreen, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Default.OpenWith, null, tint = OrigamiAccents.ink, modifier = Modifier.size(22.dp))
                         }
                     }
                 }
@@ -1597,7 +1758,7 @@ fun AssignModeList(
                             .offset { IntOffset(0, (ghostRootY - listTopY).roundToInt()) },
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.5.dp, StitchGreen),
+                        border = BorderStroke(1.5.dp, OrigamiAccents.ink),
                         shadowElevation = 10.dp
                     ) {
                         Row(
@@ -1605,9 +1766,9 @@ fun AssignModeList(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.Description, null, tint = StitchGreen, modifier = Modifier.size(24.dp))
+                            Icon(Icons.Default.Description, null, tint = OrigamiAccents.ink, modifier = Modifier.size(24.dp))
                             Text(ghostNote.title.ifBlank { "(Untitled)" }, color = MaterialTheme.colorScheme.onBackground, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            Icon(Icons.Default.OpenWith, null, tint = StitchGreen, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Default.OpenWith, null, tint = OrigamiAccents.ink, modifier = Modifier.size(22.dp))
                         }
                     }
                 }
@@ -1624,7 +1785,7 @@ fun AssignModeList(
                             .offset { IntOffset(0, (ghostChildY - listTopY).roundToInt()) },
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, StitchGreen),
+                        border = BorderStroke(1.dp, OrigamiAccents.ink),
                         shadowElevation = 6.dp
                     ) {
                         Row(
@@ -1632,7 +1793,7 @@ fun AssignModeList(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.Folder, null, tint = StitchGreen, modifier = Modifier.size(19.dp))
+                            Icon(Icons.Default.Folder, null, tint = OrigamiAccents.ink, modifier = Modifier.size(19.dp))
                             Text(ghostChild.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp)
                         }
                     }
@@ -1650,7 +1811,7 @@ fun AssignModeList(
                             .offset { IntOffset(0, (ghostNoteY - listTopY).roundToInt()) },
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, StitchGreen),
+                        border = BorderStroke(1.dp, OrigamiAccents.ink),
                         shadowElevation = 6.dp
                     ) {
                         Row(
@@ -1658,12 +1819,67 @@ fun AssignModeList(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.Description, null, tint = StitchGreen, modifier = Modifier.size(17.dp))
+                            Icon(Icons.Default.Description, null, tint = OrigamiAccents.ink, modifier = Modifier.size(17.dp))
                             Text(ghostNote.title.ifBlank { "(Untitled)" }, color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Where a dragged item would land, drawn where it would land: a faint copy of it in a dashed slot.
+ * The slot takes real space, so the rows around it part to make room, and its indent says whether
+ * the drop goes beside a folder or into it.
+ *
+ * Always composed, shown by [visible], so it can open and close smoothly as the target moves. On
+ * release ([animate] false) it vanishes at once: the item it stood for is already in its place.
+ */
+@Composable
+private fun DropSlot(
+    visible: Boolean,
+    icon: ImageVector,
+    label: String,
+    startPadding: Dp,
+    animate: Boolean,
+    large: Boolean = false
+) {
+    val accent = OrigamiAccents.ink
+    val corner = if (large) 16.dp else 8.dp
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(tween(160)) + fadeIn(tween(160)),
+        exit = if (animate) shrinkVertically(tween(160)) + fadeOut(tween(120)) else ExitTransition.None
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = startPadding, end = 4.dp, top = 3.dp, bottom = 3.dp)
+                .background(accent.copy(alpha = 0.08f), RoundedCornerShape(corner))
+                .drawWithContent {
+                    drawContent()
+                    drawRoundRect(
+                        color = accent,
+                        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)),
+                        cornerRadius = CornerRadius(corner.toPx())
+                    )
+                }
+                .padding(horizontal = 12.dp, vertical = if (large) 16.dp else 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(icon, null, tint = accent.copy(alpha = 0.7f), modifier = Modifier.size(if (large) 26.dp else 20.dp))
+            Text(
+                label,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                fontSize = if (large) 20.sp else 17.sp,
+                fontWeight = if (large) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
@@ -1685,11 +1901,11 @@ fun RenameFolderDialog(folder: Folder, onConfirm: (String) -> Unit, onDismiss: (
                 onValueChange = { name = it },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = StitchGreen,
+                    focusedBorderColor = OrigamiAccents.ink,
                     unfocusedBorderColor = TreeLineColor,
                     focusedTextColor = MaterialTheme.colorScheme.onBackground,
                     unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
-                    cursorColor = StitchGreen
+                    cursorColor = OrigamiAccents.ink
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1697,7 +1913,7 @@ fun RenameFolderDialog(folder: Folder, onConfirm: (String) -> Unit, onDismiss: (
         confirmButton = {
             Button(
                 onClick = { if (name.isNotBlank()) onConfirm(name.trim()) },
-                colors = ButtonDefaults.buttonColors(containerColor = StitchGreen, contentColor = Color.Black)
+                colors = ButtonDefaults.buttonColors(containerColor = OxygenAccent, contentColor = OrigamiAccents.onAccent)
             ) { Text("Rename") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = TextMuted) } }
@@ -1739,11 +1955,11 @@ fun RenameNoteDialog(note: Note, onConfirm: (String) -> Unit, onDismiss: () -> U
                 onValueChange = { title = it },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = StitchGreen,
+                    focusedBorderColor = OrigamiAccents.ink,
                     unfocusedBorderColor = TreeLineColor,
                     focusedTextColor = MaterialTheme.colorScheme.onBackground,
                     unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
-                    cursorColor = StitchGreen
+                    cursorColor = OrigamiAccents.ink
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1751,7 +1967,7 @@ fun RenameNoteDialog(note: Note, onConfirm: (String) -> Unit, onDismiss: () -> U
         confirmButton = {
             Button(
                 onClick = { if (title.isNotBlank()) onConfirm(title.trim()) },
-                colors = ButtonDefaults.buttonColors(containerColor = StitchGreen, contentColor = Color.Black)
+                colors = ButtonDefaults.buttonColors(containerColor = OxygenAccent, contentColor = OrigamiAccents.onAccent)
             ) { Text("Rename") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = TextMuted) } }

@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
     id("kotlin-kapt") // For Room
 }
 
@@ -26,6 +27,25 @@ android {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // BUILD-OxNotes: the test build of the BUILD_OxNotes branch. Its own application id puts
+        // it next to the main app instead of over it, so trying an update never touches the notes
+        // in the real one. Name and icon come from src/buildOxNotes/res.
+        create("buildOxNotes") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".build"
+            versionNameSuffix = "-BUILD"
+            matchingFallbacks += "debug"
+        }
+    }
+
+    // ponytail: old variant API, gone in AGP 9 — move to androidComponents.onVariants then.
+    applicationVariants.all {
+        if (buildType.name == "buildOxNotes") {
+            outputs.all {
+                (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl)
+                    .outputFileName = "BUILD-OxNotes.apk"
+            }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
@@ -37,9 +57,6 @@ android {
     buildFeatures {
         compose = true
     }
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.8"
-    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -50,6 +67,7 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
     implementation("androidx.activity:activity-compose:1.8.2")
     implementation(platform("androidx.compose:compose-bom:2024.09.00"))
     implementation("androidx.compose.ui:ui")
@@ -62,8 +80,9 @@ dependencies {
     // DataStore for settings persistence
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
-    // Rich text editing in the note editor (bold/italic/colors/links, HTML round-trip)
-    implementation("com.mohamedrejeb.richeditor:richeditor-compose:1.0.0-rc10")
+    // Rich text editing in the note editor (bold/italic/colors/links, HTML round-trip).
+    // VDS: Typer, our own copy of compose-rich-editor — see typer/NOTICE.
+    implementation(project(":typer"))
 
     // Home screen widgets, written in a Compose-style API
     implementation("androidx.glance:glance-appwidget:1.1.0")

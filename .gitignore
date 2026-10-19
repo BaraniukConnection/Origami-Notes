@@ -2,6 +2,13 @@
 *
 !.gitignore
 !README.md
+!LICENSE
+
+# README images and the landing page
+!docs/
+!docs/**
+!landing/
+!landing/**
 
 # OrigamiNotesAndroid source
 !OrigamiNotesAndroid/
@@ -13,6 +20,14 @@ OrigamiNotesAndroid/app/src/**
 !OrigamiNotesAndroid/app/src/**
 !OrigamiNotesAndroid/app/build.gradle.kts
 !OrigamiNotesAndroid/app/proguard-rules.pro
+# VDS: Typer — the vendored rich-text engine, with its license and notice
+!OrigamiNotesAndroid/typer/
+OrigamiNotesAndroid/typer/**
+!OrigamiNotesAndroid/typer/src/
+!OrigamiNotesAndroid/typer/src/**
+!OrigamiNotesAndroid/typer/build.gradle.kts
+!OrigamiNotesAndroid/typer/LICENSE
+!OrigamiNotesAndroid/typer/NOTICE
 !OrigamiNotesAndroid/build.gradle.kts
 !OrigamiNotesAndroid/gradle.properties
 !OrigamiNotesAndroid/settings.gradle.kts

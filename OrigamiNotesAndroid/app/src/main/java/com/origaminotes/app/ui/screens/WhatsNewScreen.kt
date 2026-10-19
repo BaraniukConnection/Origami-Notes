@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BuildCircle
+import androidx.compose.material.icons.filled.Upgrade
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -35,41 +36,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.origaminotes.app.R
 import com.origaminotes.app.ui.theme.OrigamiAccents
-import com.origaminotes.app.ui.theme.StitchGreen
+import com.origaminotes.app.ui.theme.OxygenAccent
 
 /** One headline feature and the sentence explaining what to do with it. */
 private data class ReleaseItem(val title: String, val detail: String)
 
-private val NewFunctions = listOf(
-    ReleaseItem(
-        "Text formatting v1",
-        "Change size and colour, make text bold, italic, underlined or struck through."
-    ),
-    ReleaseItem(
-        "Web links",
-        "Attach a link to selected text, or paste one straight in — it becomes a link by itself. " +
-            "Tap it to open the page."
-    ),
-    ReleaseItem(
-        "Note links",
-        "Attach a link to text or pick a note to insert. Tap it to jump to the note it points at."
-    ),
-    ReleaseItem(
-        "Task lists",
-        "Hold the centre button to open the note menu and pick a task list. Arrange tasks freely, " +
-            "or on a time table if you turn one on."
-    ),
-    ReleaseItem(
-        "Widgets",
-        "Keep what matters on your home screen: all notes, all tasks, or a single note, task list " +
-            "or folder you choose."
-    )
+private val NewForYou = listOf(
+    ReleaseItem("List note", ""),
+    ReleaseItem("Organising for pinned notes", "Change size and place how it suits you.")
+)
+
+private val Updated = listOf(
+    ReleaseItem("Task note", "Cleared unnecessary functions. Polished visuals."),
+    ReleaseItem("Overall design language", ""),
+    ReleaseItem("Dragging", "More responsive, and clear."),
+    ReleaseItem("Widgets backend", "")
 )
 
 private val Fixes = listOf(
-    "Colour corrections across the dark and light themes",
-    "Folder and note grouping now shows what it should",
-    "Branches list scrolls all the way to the last item"
+    "Notes not saving on exit",
+    "Issues with text entering, editing and saving"
 )
 
 /**
@@ -99,15 +85,23 @@ fun WhatsNewScreen(onDismiss: () -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Version ${stringResource(R.string.app_version)}",
-                    color = StitchGreen,
+                    color = OrigamiAccents.ink,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
 
                 Spacer(Modifier.height(28.dp))
-                SectionHeading(Icons.Default.AutoAwesome, "New")
+                SectionHeading(Icons.Default.AutoAwesome, "New for you")
                 Spacer(Modifier.height(12.dp))
-                NewFunctions.forEachIndexed { index, item ->
+                NewForYou.forEachIndexed { index, item ->
+                    FeatureCard(index + 1, item)
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                Spacer(Modifier.height(20.dp))
+                SectionHeading(Icons.Default.Upgrade, "Updated")
+                Spacer(Modifier.height(12.dp))
+                Updated.forEachIndexed { index, item ->
                     FeatureCard(index + 1, item)
                     Spacer(Modifier.height(10.dp))
                 }
@@ -127,7 +121,7 @@ fun WhatsNewScreen(onDismiss: () -> Unit) {
                 onClick = onDismiss,
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = StitchGreen,
+                    containerColor = OxygenAccent,
                     contentColor = OrigamiAccents.onAccent
                 ),
                 modifier = Modifier
@@ -144,7 +138,7 @@ fun WhatsNewScreen(onDismiss: () -> Unit) {
 @Composable
 private fun SectionHeading(icon: ImageVector, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = StitchGreen, modifier = Modifier.size(18.dp))
+        Icon(icon, null, tint = OrigamiAccents.ink, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text(
             label.uppercase(),
@@ -170,12 +164,12 @@ private fun FeatureCard(number: Int, item: ReleaseItem) {
             Box(
                 modifier = Modifier
                     .size(26.dp)
-                    .background(StitchGreen.copy(alpha = 0.18f), CircleShape),
+                    .background(OxygenAccent.copy(alpha = 0.18f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     number.toString(),
-                    color = StitchGreen,
+                    color = OrigamiAccents.ink,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -187,13 +181,15 @@ private fun FeatureCard(number: Int, item: ReleaseItem) {
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    item.detail,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
-                )
+                if (item.detail.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        item.detail,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                }
             }
         }
     }
@@ -209,7 +205,7 @@ private fun FixRow(text: String) {
             modifier = Modifier
                 .padding(top = 6.dp)
                 .size(6.dp)
-                .background(StitchGreen, CircleShape)
+                .background(OxygenAccent, CircleShape)
         )
         Text(
             text,

@@ -32,7 +32,15 @@ data class Note(
     val type: String = NoteType.DEFAULT.name,
     val folderId: Long? = null,
     val isPinned: Boolean = false,
+    /**
+     * Legacy, superseded by [pinSize] and read by nothing but the v8→v9 migration and old backups.
+     * The column stays: dropping one needs a full table rebuild on these SQLite versions.
+     */
     val isFullWidth: Boolean = false,
+    /** Size on the Dashboard while pinned — a [PinSize] name. Ordinary notes have no size. */
+    val pinSize: String = PinSize.DEFAULT.name,
+    /** Position among pinned notes, ascending. Set by pinning and by arranging, nothing else. */
+    val pinOrder: Long = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val modifiedAt: Long = System.currentTimeMillis(),
     /** Manual position, set once at creation and rewritten only by Assign Mode drags. */

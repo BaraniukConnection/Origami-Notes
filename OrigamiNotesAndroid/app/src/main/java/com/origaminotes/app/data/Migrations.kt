@@ -100,3 +100,32 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
         db.execSQL("ALTER TABLE `notes` ADD COLUMN `type` TEXT NOT NULL DEFAULT 'TEXT'")
     }
 }
+
+/**
+ * v7 → v8: the time table stopped being a flag inside the blocks JSON and became the note's kind.
+ * A task list that had it switched off was always a plain checklist, which is now its own type.
+ */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            UPDATE `notes` SET `type` = 'LIST'
+            WHERE `type` = 'TASK_LIST'
+              AND `blocks` LIKE '%"timeTable":false%'
+            """.trimIndent()
+        )
+    }
+}
+
+/**
+ * v8 → v9: pinned notes get a size and an order of their own — Square, Wide, Tall or Full, arranged
+ * by hand on the Dashboard instead of following the sort mode.
+ */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `notes` ADD COLUMN `pinSize` TEXT NOT NULL DEFAULT 'SQUARE'")
+        db.execSQL("ALTER TABLE `notes` ADD COLUMN `pinOrder` INTEGER NOT NULL DEFAULT 0")
+        // The old "Full" width is the new Wide; everything else starts Square.
+        db.execSQL("UPDATE `notes` SET `pinSize` = 'WIDE' WHERE `isFullWidth` = 1")
+    }
+}

@@ -27,30 +27,43 @@ import androidx.core.view.WindowCompat
 val LocalIsDarkTheme = staticCompositionLocalOf { true }
 
 /**
- * Accent colors that are not a straight [MaterialTheme] slot: on dark they sit on a deep
- * green surface with a mint foreground, on light they invert to a mint surface with a
- * white foreground.
+ * Oxygen accent roles that are not a straight [MaterialTheme] slot.
+ *
+ * Fill and foreground differ on light grounds, so anything drawn ON the page — text, icons, the
+ * caret, focus borders, links — takes [ink]; only solid shapes take [OxygenAccent], always with
+ * [onAccent] content on top.
  */
 object OrigamiAccents {
-    /** Foreground on a solid [StitchGreen] surface — FAB, Rename, primary buttons. */
-    val onAccent: Color
-        @Composable get() = if (LocalIsDarkTheme.current) Color.Black else Color.White
+    /** `accent-ink`: sage as text, icons, links, the caret and focus/drop outlines. */
+    val ink: Color
+        @Composable get() = if (LocalIsDarkTheme.current) OxygenAccent else OxygenAccentInkLight
+
+    /** Web links in text. Note links stay [ink]; the colour alone tells the two apart. */
+    val webLink: Color
+        @Composable get() = if (LocalIsDarkTheme.current) WebLinkDark else WebLinkLight
+
+    /** Foreground on a solid [OxygenAccent] fill — FAB, Rename, primary buttons, checkmarks. */
+    val onAccent: Color get() = OxygenOnAccent
+
+    /** `accent-tile`: an open task's tile — firmer than a hint, so a task reads as a thing to do. */
+    val tile: Color
+        @Composable get() = if (LocalIsDarkTheme.current) OxygenAccentTileDark else OxygenAccentTileLight
 
     /** Container for accent chips sitting on the page background (Assign button). */
     val chipContainer: Color
-        @Composable get() = if (LocalIsDarkTheme.current) StitchSurfaceVariant else StitchGreen
+        @Composable get() = if (LocalIsDarkTheme.current) StitchSurfaceVariant else OxygenAccent
 
     /** Foreground for [chipContainer]. */
     val onChipContainer: Color
-        @Composable get() = if (LocalIsDarkTheme.current) StitchGreen else Color.White
+        @Composable get() = if (LocalIsDarkTheme.current) OxygenAccent else OxygenOnAccent
 
     /** Container for neutral radial-menu buttons (Folder, Resize). */
     val radialContainer: Color
-        @Composable get() = if (LocalIsDarkTheme.current) StitchSurfaceDark else StitchGreen
+        @Composable get() = if (LocalIsDarkTheme.current) StitchSurfaceDark else OxygenAccent
 
-    /** Foreground for [radialContainer] when the icon carries the accent itself. */
+    /** Foreground for [radialContainer]. */
     val onRadialContainer: Color
-        @Composable get() = if (LocalIsDarkTheme.current) StitchGreen else Color.White
+        @Composable get() = if (LocalIsDarkTheme.current) OxygenAccent else OxygenOnAccent
 }
 
 /**
@@ -60,13 +73,13 @@ object OrigamiAccents {
 val BottomBarInset = 140.dp
 
 private val DarkColorScheme = darkColorScheme(
-    primary          = StitchGreen,
+    primary          = OxygenAccent,
     secondary        = MintLight,
     tertiary         = Pink80,
     background       = StitchBackgroundDark,
     surface          = StitchSurfaceDark,
     surfaceVariant   = StitchSurfaceVariant,
-    onPrimary        = Color.Black,
+    onPrimary        = OxygenOnAccent,
     onSecondary      = Color.Black,
     onTertiary       = Color.White,
     onBackground     = Color(0xFFE2E8F0),
@@ -75,13 +88,13 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary          = StitchGreen,
+    primary          = OxygenAccent,
     secondary        = MintPrimary,
     tertiary         = Pink40,
     background       = StitchBackgroundLight,
     surface          = StitchSurfaceLight,
     surfaceVariant   = StitchSurfaceVariantLight,
-    onPrimary        = Color.Black,
+    onPrimary        = OxygenOnAccent,
     onSecondary      = Color.Black,
     onTertiary       = Color.Black,
     onBackground     = StitchOnBackgroundLight,

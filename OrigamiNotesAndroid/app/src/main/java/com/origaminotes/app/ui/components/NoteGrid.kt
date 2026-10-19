@@ -1,6 +1,34 @@
 package com.origaminotes.app.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import androidx.compose.material.icons.filled.Crop169
+import androidx.compose.material.icons.filled.CropPortrait
+import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.toOffset
+import androidx.compose.ui.unit.toSize
+import com.origaminotes.app.data.CompletedPlacement
+import com.origaminotes.app.data.NoteBlock
+import com.origaminotes.app.data.PinSize
+import com.origaminotes.app.data.TaskLayout
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -36,8 +64,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.ViewModule
-import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -83,13 +109,14 @@ import androidx.compose.ui.unit.sp
 import com.mohamedrejeb.richeditor.model.RichTextState
 import com.mohamedrejeb.richeditor.ui.material3.RichText
 import com.origaminotes.app.data.Folder
+import com.origaminotes.app.data.HtmlEntities
 import com.origaminotes.app.data.Note
 import com.origaminotes.app.data.NoteBlocks
 import com.origaminotes.app.data.NoteType
 import java.time.LocalTime
 import com.origaminotes.app.ui.theme.BottomBarInset
 import com.origaminotes.app.ui.theme.OrigamiAccents
-import com.origaminotes.app.ui.theme.StitchGreen
+import com.origaminotes.app.ui.theme.OxygenAccent
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -98,16 +125,143 @@ import kotlin.math.sin
 // NoteGrid
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * An Arrange session over the pinned notes: their working order and sizes, saved only on Accept.
+ * While one is passed in, the pinned zone has the screen — the other notes slide away below.
+ */
+class PinArrangement(
+    val order: List<Long>,
+    val sizes: Map<Long, PinSize>,
+    val onOrderChange: (List<Long>) -> Unit,
+    /** Pressed and let go without moving: offer this tile's sizes. */
+    val onPickSize: (Note, Rect) -> Unit
+)
+
+/** Gap between cards, both ways. Pinned heights count it, so tiles of different sizes line up. */
+private val CardGap = 8.dp
+private val GridPadding = 8.dp
+
+/** A Wide task tile always has room for its title and one item, however narrow the phone. */
+private val WideTaskMinHeight = 90.dp
+
+/** Roughly the PINNED header with its spacing — only used to centre the zone while arranging. */
+private val PinnedHeaderHeight = 32.dp
+
+/** A pinned tile's height: its [PinSize] rows of [row], plus the gaps between those rows. */
+private fun pinHeight(note: Note, size: PinSize, row: Dp): Dp {
+    val type = NoteType.of(note)
+    val rows = size.rowsFor(type)
+    val height = row * rows + CardGap * (rows - 1f)
+    return if (size == PinSize.WIDE && type.holdsTasks) maxOf(height, WideTaskMinHeight) else height
+}
+
+/** How tall the pinned tiles stack, packed the way the staggered grid packs them. */
+private fun zoneHeight(tiles: List<Pair<PinSize, Dp>>): Dp {
+    var left = 0.dp
+    var right = 0.dp
+    tiles.forEach { (size, height) ->
+        when {
+            size.wide -> { left = maxOf(left, right) + height + CardGap; right = left }
+            left <= right -> left += height + CardGap
+            else -> right += height + CardGap
+        }
+    }
+    return (maxOf(left, right) - CardGap).coerceAtLeast(0.dp)
+}
+
 @Composable
 fun NoteGrid(
     notes: List<Note>,
     onNoteClick: (Long) -> Unit,
     onContextMenu: (note: Note, anchor: Offset, bounds: Rect) -> Unit = { _, _, _ -> },
+    /** Items an ordinary list or task card previews. Pinned tiles show what their size fits. */
+    previewItems: Int = 2,
+    taskPlacement: CompletedPlacement = CompletedPlacement.DEFAULT,
+    listPlacement: CompletedPlacement = CompletedPlacement.DEFAULT,
+    arrangement: PinArrangement? = null
 ) {
-    val pinned = remember(notes) { notes.filter { it.isPinned } }
+    val arranging = arrangement != null
+    val pinnedAll = remember(notes) { notes.filter { it.isPinned } }
+    val pinned = arrangement?.order?.mapNotNull { id -> pinnedAll.firstOrNull { it.id == id } } ?: pinnedAll
     val others = remember(notes) { notes.filter { !it.isPinned } }
+    fun sizeOf(note: Note) = arrangement?.sizes?.get(note.id) ?: PinSize.of(note)
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val gridState = rememberLazyStaggeredGridState()
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    // The drag gesture is set up once per tile; it must read the newest session, not the first.
+    val currentArrangement by rememberUpdatedState(arrangement)
+
+    // ── Arrange drag ─────────────────────────────────────────────────────────
+    // The order changes live: the dragged tile's slot moves through the grid and the grid animates
+    // the others out of its way, while a copy of the tile follows the finger above everything.
+    var draggingId by remember { mutableStateOf<Long?>(null) }
+    var finger by remember { mutableStateOf(Offset.Zero) }
+    var grab by remember { mutableStateOf(Offset.Zero) }
+    var ghostSize by remember { mutableStateOf(Size.Zero) }
+    var gridOrigin by remember { mutableStateOf(Offset.Zero) }
+    var gridHeight by remember { mutableStateOf(0) }
+    val tileBounds = remember { mutableMapOf<Long, Rect>() }
+    // The tile just swapped with. Different sizes mean the finger can still be over it after the
+    // swap; without this it would swap straight back and the two would flicker.
+    val lastSwap = remember { longArrayOf(-1L) }
+
+    fun retarget() {
+        val id = draggingId ?: return
+        val session = currentArrangement ?: return
+        val local = finger - gridOrigin
+        val hit = gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+            val key = info.key
+            key is Long && key != id && key in session.order &&
+                Rect(info.offset.toOffset(), info.size.toSize()).contains(local)
+        }?.key as Long?
+        if (hit == null) { lastSwap[0] = -1L; return }
+        if (hit == lastSwap[0]) return
+        val order = session.order.toMutableList()
+        val from = order.indexOf(id)
+        val to = order.indexOf(hit)
+        if (from < 0 || to < 0) return
+        order.add(to, order.removeAt(from))
+        lastSwap[0] = hit
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        session.onOrderChange(order)
+    }
+
+    // Near the top, or just above the island bar, a held tile scrolls the grid.
+    val dragging = draggingId != null
+    LaunchedEffect(dragging) {
+        val edge = with(density) { 64.dp.toPx() }
+        val step = with(density) { 10.dp.toPx() }
+        val bar = with(density) { BottomBarInset.toPx() }
+        while (dragging) {
+            val y = finger.y - gridOrigin.y
+            val bottom = gridHeight - bar
+            val speed = when {
+                y < edge -> -((edge - y) / edge).coerceAtMost(1f) * step
+                y > bottom - edge -> ((y - (bottom - edge)) / edge).coerceAtMost(1f) * step
+                else -> 0f
+            }
+            if (speed != 0f && gridState.scrollBy(speed) != 0f) retarget()
+            withFrameNanos { }
+        }
+    }
+
+    // While arranging, everything that is not pinned slides down out of the way, then leaves.
+    val othersAway by animateFloatAsState(if (arranging) 1f else 0f, tween(320), label = "others away")
+    val showOthers = others.isNotEmpty() && !(arranging && othersAway >= 1f)
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val column = (maxWidth - GridPadding * 2 - CardGap) / 2
+        val row = (column - CardGap) / 2
+        val awayPx = with(density) { maxHeight.toPx() }
+        val zone = zoneHeight(pinned.map { sizeOf(it) to pinHeight(it, sizeOf(it), row) })
+        // Arranging, the pinned zone glides to the middle of what the island bar leaves visible.
+        val lift by animateDpAsState(
+            if (arranging) ((maxHeight - BottomBarInset - zone - PinnedHeaderHeight) / 2).coerceAtLeast(0.dp) else 0.dp,
+            tween(320),
+            label = "pinned zone lift"
+        )
+
         if (notes.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -125,54 +279,125 @@ fun NoteGrid(
         }
 
         LazyVerticalStaggeredGrid(
+            state = gridState,
             columns = StaggeredGridCells.Fixed(2),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalItemSpacing = 8.dp
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned {
+                    gridOrigin = it.positionInRoot()
+                    gridHeight = it.size.height
+                },
+            contentPadding = PaddingValues(horizontal = GridPadding, vertical = GridPadding),
+            horizontalArrangement = Arrangement.spacedBy(CardGap),
+            verticalItemSpacing = CardGap
         ) {
             // ─── PINNED SECTION ───────────────────────────────────────────
             if (pinned.isNotEmpty()) {
-                item(span = StaggeredGridItemSpan.FullLine) {
+                // Only while it has height: an empty item would still cost a row gap.
+                if (arranging || lift > 0.dp) {
+                    item(key = "pinned-lift", span = StaggeredGridItemSpan.FullLine) {
+                        Spacer(Modifier.height(lift))
+                    }
+                }
+                item(key = "pinned-header", span = StaggeredGridItemSpan.FullLine) {
                     SectionHeader(
                         label = "PINNED",
                         icon = {
                             Icon(Icons.Default.PushPin, null, tint = Color(0xFFF59E0B), modifier = Modifier.size(14.dp))
                         }
                     )
-                    Spacer(Modifier.height(4.dp))
                 }
                 items(
                     items = pinned,
                     key = { it.id },
-                    span = { note -> if (note.isFullWidth) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane }
+                    span = { note -> if (sizeOf(note).wide) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane }
                 ) { note ->
-                    NoteCard(
-                        note = note,
-                        onClick = { onNoteClick(note.id) },
-                        onLongPress = { anchor, bounds -> onContextMenu(note, anchor, bounds) }
-                    )
+                    val size = sizeOf(note)
+                    val height = pinHeight(note, size, row)
+                    val currentNote by rememberUpdatedState(note)
+                    // The gesture lives on this box, which stays put for the whole drag: the card
+                    // inside turns into a slot, and a gesture on the card would end with it.
+                    Box(
+                        modifier = Modifier
+                            .animateItem()
+                            .onGloballyPositioned { tileBounds[note.id] = it.boundsInRoot() }
+                            .then(
+                                if (!arranging) Modifier else Modifier.pointerInput(note.id) {
+                                    var moved = 0f
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { local ->
+                                            val bounds = tileBounds[note.id] ?: Rect.Zero
+                                            draggingId = note.id
+                                            grab = local
+                                            finger = bounds.topLeft + local
+                                            ghostSize = bounds.size
+                                            moved = 0f
+                                            lastSwap[0] = -1L
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        },
+                                        onDrag = { change, amount ->
+                                            change.consume()
+                                            finger += amount
+                                            moved += amount.getDistance()
+                                            retarget()
+                                        },
+                                        onDragEnd = {
+                                            // Held and let go in place: that press was for the size.
+                                            val pickSize = moved < viewConfiguration.touchSlop
+                                            draggingId = null
+                                            if (pickSize) {
+                                                currentArrangement?.onPickSize?.invoke(
+                                                    currentNote, tileBounds[note.id] ?: Rect.Zero
+                                                )
+                                            }
+                                        },
+                                        onDragCancel = { draggingId = null }
+                                    )
+                                }
+                            )
+                    ) {
+                        if (draggingId == note.id) {
+                            PinSlot(Modifier.fillMaxWidth().height(height))
+                        } else {
+                            NoteCard(
+                                note = note,
+                                onClick = { onNoteClick(note.id) },
+                                onLongPress = { anchor, bounds -> onContextMenu(note, anchor, bounds) },
+                                height = height,
+                                size = size,
+                                interactive = !arranging,
+                                taskPlacement = taskPlacement,
+                                listPlacement = listPlacement
+                            )
+                        }
+                    }
                 }
-                item(span = StaggeredGridItemSpan.FullLine) { Spacer(Modifier.height(8.dp)) }
             }
 
             // ─── OTHERS SECTION ───────────────────────────────────────────
-            if (others.isNotEmpty()) {
+            if (showOthers) {
+                val away = Modifier.graphicsLayer {
+                    translationY = othersAway * awayPx
+                    alpha = 1f - othersAway
+                }
                 if (pinned.isNotEmpty()) {
-                    item(span = StaggeredGridItemSpan.FullLine) {
-                        SectionHeader(label = "OTHERS")
-                        Spacer(Modifier.height(4.dp))
+                    item(key = "others-header", span = StaggeredGridItemSpan.FullLine) {
+                        Column(away) {
+                            Spacer(Modifier.height(8.dp))
+                            SectionHeader(label = "OTHERS")
+                        }
                     }
                 }
-                items(
-                    items = others,
-                    key = { it.id },
-                    span = { note -> if (note.isFullWidth) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane }
-                ) { note ->
+                items(items = others, key = { it.id }) { note ->
                     NoteCard(
                         note = note,
                         onClick = { onNoteClick(note.id) },
-                        onLongPress = { anchor, bounds -> onContextMenu(note, anchor, bounds) }
+                        onLongPress = { anchor, bounds -> onContextMenu(note, anchor, bounds) },
+                        interactive = !arranging,
+                        previewItems = previewItems,
+                        taskPlacement = taskPlacement,
+                        listPlacement = listPlacement,
+                        modifier = away
                     )
                 }
             }
@@ -181,23 +406,67 @@ fun NoteGrid(
             item(span = StaggeredGridItemSpan.FullLine) { Spacer(Modifier.height(BottomBarInset)) }
         }
 
+        // The tile in the finger: drawn above the grid so it is never clipped by its own slot.
+        if (dragging) {
+            pinnedAll.firstOrNull { it.id == draggingId }?.let { note ->
+                val size = sizeOf(note)
+                val offset = finger - grab - gridOrigin
+                NoteCard(
+                    note = note,
+                    onClick = {},
+                    height = pinHeight(note, size, row),
+                    size = size,
+                    interactive = false,
+                    taskPlacement = taskPlacement,
+                    listPlacement = listPlacement,
+                    modifier = Modifier
+                        .offset { IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }
+                        .width(with(density) { ghostSize.width.toDp() })
+                        .graphicsLayer { scaleX = 1.03f; scaleY = 1.03f }
+                        .shadow(12.dp, RoundedCornerShape(12.dp))
+                )
+            }
+        }
     }
 }
 
+/** Where the tile in the finger will land: its own outline, dashed, in its own size. */
+@Composable
+private fun PinSlot(modifier: Modifier) {
+    val accent = OrigamiAccents.ink
+    Box(
+        modifier = modifier
+            .background(accent.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+            .drawWithContent {
+                drawContent()
+                drawRoundRect(
+                    color = accent,
+                    style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)),
+                    cornerRadius = CornerRadius(12.dp.toPx())
+                )
+            }
+    )
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
-// Size Picker — appears below the note card
+// Size Picker — beside the note card, never off the screen
 // ─────────────────────────────────────────────────────────────────────────────
+
+private fun PinSize.icon(): ImageVector = when (this) {
+    PinSize.SQUARE -> Icons.Default.CropSquare
+    PinSize.WIDE -> Icons.Default.Crop169
+    PinSize.TALL -> Icons.Default.CropPortrait
+    PinSize.FULL -> Icons.Default.Fullscreen
+}
 
 @Composable
 fun NoteResizePicker(
-    isFullWidth: Boolean,
+    current: PinSize,
     cardBounds: Rect,
-    onSelectSize: (Boolean) -> Unit,
+    onSelectSize: (PinSize) -> Unit,
     onDismiss: () -> Unit
 ) {
     val density = LocalDensity.current
-    val yPx = with(density) { (cardBounds.bottom + 14.dp.toPx()).roundToInt() }
-
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
     val scale by animateFloatAsState(
@@ -205,30 +474,36 @@ fun NoteResizePicker(
         animationSpec = tween(150)
     )
 
-    Row(
-        modifier = Modifier
-            .offset { IntOffset(0, yPx) }
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp)
-            .scale(scale),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
-    ) {
-        // Size 1 — Normal (two per row, default)
-        SizeOptionPanel(
-            icon       = Icons.Default.ViewModule,
-            label      = "Normal",
-            isSelected = !isFullWidth,
-            onClick    = { onSelectSize(false) },
-            modifier   = Modifier.weight(1f)
-        )
-        // Size 2 — Full (single note fills whole row)
-        SizeOptionPanel(
-            icon       = Icons.Default.ViewStream,
-            label      = "Full",
-            isSelected = isFullWidth,
-            onClick    = { onSelectSize(true) },
-            modifier   = Modifier.weight(1f)
-        )
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        // Below the card when there is room, above it when not — a tall tile near the bottom
+        // would otherwise push the picker off the screen.
+        val yPx = with(density) {
+            val panel = 72.dp.toPx()
+            val gap = 14.dp.toPx()
+            val margin = 16.dp.toPx()
+            val below = cardBounds.bottom + gap
+            if (below + panel <= maxHeight.toPx() - margin) below
+            else (cardBounds.top - gap - panel).coerceIn(margin, maxHeight.toPx() - margin - panel)
+        }.roundToInt()
+
+        Row(
+            modifier = Modifier
+                .offset { IntOffset(0, yPx) }
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .scale(scale),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+        ) {
+            PinSize.entries.forEach { size ->
+                SizeOptionPanel(
+                    icon = size.icon(),
+                    label = size.label,
+                    isSelected = size == current,
+                    onClick = { onSelectSize(size) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
     }
 }
 
@@ -240,8 +515,8 @@ fun SizeOptionPanel(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bgColor  = if (isSelected) StitchGreen else MaterialTheme.colorScheme.surface
-    val fgColor  = if (isSelected) Color.Black  else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+    val bgColor  = if (isSelected) OxygenAccent else MaterialTheme.colorScheme.surface
+    val fgColor  = if (isSelected) OrigamiAccents.onAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
     val border   = if (isSelected) BorderStroke(0.dp, Color.Transparent)
                    else BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
 
@@ -305,28 +580,38 @@ fun SpotlightOverlay(cardBounds: Rect, onDismiss: () -> Unit) {
 // Radial Menu
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Distance of the radial buttons from their centre, and their size. */
+internal val RadialRadius = 90.dp
+internal val RadialButtonSize = 60.dp
+
+/**
+ * Keeps a radial menu's whole ring on the screen: the centre moves in from any edge the ring would
+ * cross. The pressed card stays highlighted where it is; only the ring shifts.
+ */
+internal fun clampRadialCenter(anchor: Offset, widthPx: Float, heightPx: Float, reachPx: Float) = Offset(
+    x = anchor.x.coerceIn(reachPx, (widthPx - reachPx).coerceAtLeast(reachPx)),
+    y = anchor.y.coerceIn(reachPx, (heightPx - reachPx).coerceAtLeast(reachPx))
+)
+
+/**
+ * The long-press ring. Every note: Delete up-left, Pin up-right, Folder down-left. Pinned notes
+ * also get Move straight down and Resize down-right — size and order are things only pinned
+ * notes have.
+ */
 @Composable
 fun NoteRadialMenu(
     anchor: Offset,
     isPinned: Boolean,
-    isFullWidth: Boolean,
     onDelete: () -> Unit,
     onFolder: () -> Unit,
     onPin: () -> Unit,
+    onMove: () -> Unit,
     onResize: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val density  = LocalDensity.current
-    val radiusPx = with(density) { 90.dp.toPx() }
-    val halfBtn  = with(density) { 28.dp.toPx() }
-
-    fun radialOffset(angleDeg: Double): IntOffset {
-        val rad = Math.toRadians(angleDeg)
-        return IntOffset(
-            x = (anchor.x + radiusPx * cos(rad) - halfBtn).roundToInt(),
-            y = (anchor.y + radiusPx * sin(rad) - halfBtn).roundToInt()
-        )
-    }
+    val density = LocalDensity.current
+    val radiusPx = with(density) { RadialRadius.toPx() }
+    val halfBtn = with(density) { (RadialButtonSize / 2).toPx() }
 
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
@@ -335,7 +620,19 @@ fun NoteRadialMenu(
         animationSpec = tween(160)
     )
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val center = with(density) {
+            clampRadialCenter(anchor, maxWidth.toPx(), maxHeight.toPx(), radiusPx + halfBtn + 8.dp.toPx())
+        }
+
+        fun radialOffset(angleDeg: Double): IntOffset {
+            val rad = Math.toRadians(angleDeg)
+            return IntOffset(
+                x = (center.x + radiusPx * cos(rad) - halfBtn).roundToInt(),
+                y = (center.y + radiusPx * sin(rad) - halfBtn).roundToInt()
+            )
+        }
+
         RadialButton(Icons.Default.Delete, "Delete", Color(0xFFDC2626), Color.White, scale, radialOffset(225.0), onDelete)
         RadialButton(
             icon     = if (isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
@@ -344,7 +641,10 @@ fun NoteRadialMenu(
             scale    = scale, offsetPx = radialOffset(315.0), onClick = onPin
         )
         RadialButton(Icons.Default.Folder, "Folder", OrigamiAccents.radialContainer, OrigamiAccents.onRadialContainer, scale, radialOffset(135.0), onFolder)
-        RadialButton(Icons.Default.AspectRatio, "Resize", OrigamiAccents.radialContainer, Color.White, scale, radialOffset(45.0), onResize)
+        if (isPinned) {
+            RadialButton(Icons.Default.OpenWith, "Move", OrigamiAccents.radialContainer, OrigamiAccents.onRadialContainer, scale, radialOffset(90.0), onMove)
+            RadialButton(Icons.Default.AspectRatio, "Resize", OrigamiAccents.radialContainer, OrigamiAccents.onRadialContainer, scale, radialOffset(45.0), onResize)
+        }
     }
 }
 
@@ -365,7 +665,7 @@ fun RadialButton(
         modifier = Modifier
             .offset { offsetPx }
             .scale(scale)
-            .size(60.dp)
+            .size(RadialButtonSize)
             .background(bgColor, CircleShape)
     ) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(26.dp))
@@ -412,7 +712,7 @@ fun AssignFolderDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         title = {
-            Text("Move to Folder", color = StitchGreen, style = MaterialTheme.typography.titleLarge)
+            Text("Move to Folder", color = OrigamiAccents.ink, style = MaterialTheme.typography.titleLarge)
         },
         text = {
             Column {
@@ -422,14 +722,14 @@ fun AssignFolderDialog(
                     placeholder = {
                         Text("Folder name…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     },
-                    leadingIcon = { Icon(Icons.Default.Folder, null, tint = StitchGreen) },
+                    leadingIcon = { Icon(Icons.Default.Folder, null, tint = OrigamiAccents.ink) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor   = StitchGreen,
+                        focusedBorderColor   = OrigamiAccents.ink,
                         unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         focusedTextColor     = MaterialTheme.colorScheme.onSurface,
                         unfocusedTextColor   = MaterialTheme.colorScheme.onSurface,
-                        cursorColor          = StitchGreen
+                        cursorColor          = OrigamiAccents.ink
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -498,7 +798,7 @@ private fun SuggestionRow(
     ) {
         Icon(
             icon, null,
-            tint = StitchGreen.copy(alpha = if (isCurrent) 1f else 0.6f),
+            tint = OrigamiAccents.ink.copy(alpha = if (isCurrent) 1f else 0.6f),
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(12.dp))
@@ -520,36 +820,8 @@ private fun SuggestionRow(
             }
         }
         if (isCurrent) {
-            Icon(Icons.Default.Check, "Current folder", tint = StitchGreen, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.Check, "Current folder", tint = OrigamiAccents.ink, modifier = Modifier.size(18.dp))
         }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Task list preview — the task that is coming up, drawn as it is inside the note
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun TaskListPreview(note: Note) {
-    val tasks = remember(note.blocks) { NoteBlocks.tasksOf(note.blocks) }
-    // Recomputed per composition rather than kept in state: the card only needs to be right
-    // when it is drawn, and a ticking clock across the whole grid would not earn its cost.
-    val nowMinute = LocalTime.now().let { it.hour * 60 + it.minute }
-    val next = remember(tasks, nowMinute) { NoteBlocks.nextTask(tasks, nowMinute) }
-
-    if (next == null) {
-        Text(
-            "No tasks yet",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-        )
-    } else {
-        // Read-only: no callbacks, so the panel neither ticks off nor navigates from here.
-        TaskPanel(
-            task = next,
-            modifier = Modifier.height(46.dp),
-            showTime = NoteBlocks.timeTableOf(note.blocks)
-        )
     }
 }
 
@@ -588,7 +860,7 @@ fun SelectNoteDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         title = {
-            Text("Link to Note", color = StitchGreen, style = MaterialTheme.typography.titleLarge)
+            Text("Link to Note", color = OrigamiAccents.ink, style = MaterialTheme.typography.titleLarge)
         },
         text = {
             Column {
@@ -598,14 +870,14 @@ fun SelectNoteDialog(
                     placeholder = {
                         Text("Note title…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     },
-                    leadingIcon = { Icon(Icons.Default.Description, null, tint = StitchGreen) },
+                    leadingIcon = { Icon(Icons.Default.Description, null, tint = OrigamiAccents.ink) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor   = StitchGreen,
+                        focusedBorderColor   = OrigamiAccents.ink,
                         unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         focusedTextColor     = MaterialTheme.colorScheme.onSurface,
                         unfocusedTextColor   = MaterialTheme.colorScheme.onSurface,
-                        cursorColor          = StitchGreen
+                        cursorColor          = OrigamiAccents.ink
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -676,7 +948,7 @@ fun SelectFolderDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text(title, color = StitchGreen, style = MaterialTheme.typography.titleLarge) },
+        title = { Text(title, color = OrigamiAccents.ink, style = MaterialTheme.typography.titleLarge) },
         text = {
             Column {
                 OutlinedTextField(
@@ -685,14 +957,14 @@ fun SelectFolderDialog(
                     placeholder = {
                         Text("Folder name…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     },
-                    leadingIcon = { Icon(Icons.Default.Folder, null, tint = StitchGreen) },
+                    leadingIcon = { Icon(Icons.Default.Folder, null, tint = OrigamiAccents.ink) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor   = StitchGreen,
+                        focusedBorderColor   = OrigamiAccents.ink,
                         unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         focusedTextColor     = MaterialTheme.colorScheme.onSurface,
                         unfocusedTextColor   = MaterialTheme.colorScheme.onSurface,
-                        cursorColor          = StitchGreen
+                        cursorColor          = OrigamiAccents.ink
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -790,12 +1062,27 @@ fun SectionHeader(label: String?, icon: (@Composable () -> Unit)? = null) {
 // Note Card
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * A note on the Dashboard.
+ *
+ * Ordinary cards grow with their content and preview [previewItems] list or task items. A pinned
+ * card has a fixed [height] from its [size], and its preview fills exactly the room left under the
+ * title — as many whole items, or lines of text, as fit; never one cut in half.
+ *
+ * [interactive] off while arranging: a tap must not open the note mid-arrangement.
+ */
 @Composable
 fun NoteCard(
     note: Note,
     onClick: () -> Unit,
     onLongPress: (touchInRoot: Offset, cardBoundsInRoot: Rect) -> Unit = { _, _ -> },
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    height: Dp? = null,
+    size: PinSize? = null,
+    interactive: Boolean = true,
+    previewItems: Int = 2,
+    taskPlacement: CompletedPlacement = CompletedPlacement.DEFAULT,
+    listPlacement: CompletedPlacement = CompletedPlacement.DEFAULT
 ) {
     val bgColor = MaterialTheme.colorScheme.surface
     var cardBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
@@ -803,31 +1090,36 @@ fun NoteCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .then(if (height != null) Modifier.height(height) else Modifier)
             .onGloballyPositioned { coords ->
                 val pos = coords.positionInRoot()
                 cardBoundsInRoot = Rect(offset = pos, size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
             }
-            .pointerInput(note.id) {
-                detectTapGestures(
-                    onTap = { onClick() },
-                    onLongPress = { localOffset ->
-                        onLongPress(cardBoundsInRoot.topLeft + localOffset, cardBoundsInRoot)
-                    }
-                )
-            },
+            .then(
+                if (!interactive) Modifier else Modifier.pointerInput(note.id) {
+                    detectTapGestures(
+                        onTap = { onClick() },
+                        onLongPress = { localOffset ->
+                            onLongPress(cardBoundsInRoot.topLeft + localOffset, cardBoundsInRoot)
+                        }
+                    )
+                }
+            ),
         shape     = RoundedCornerShape(12.dp),
         colors    = CardDefaults.cardColors(containerColor = bgColor),
         border    = if (note.isPinned) BorderStroke(1.dp, Color(0xFFF59E0B)) else null,
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(if (height != null) 10.dp else 12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 if (note.title.isNotEmpty()) {
                     Text(
                         text = note.title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        // One line in a Wide tile: its one row is for the content.
+                        maxLines = if (size == PinSize.WIDE) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -836,28 +1128,123 @@ fun NoteCard(
                     Icon(Icons.Default.PushPin, "Pinned", tint = Color(0xFFF59E0B), modifier = Modifier.size(16.dp))
                 }
             }
-            if (note.title.isNotEmpty()) Spacer(modifier = Modifier.height(8.dp))
-            if (NoteType.fromName(note.type) == NoteType.TASK_LIST) {
-                TaskListPreview(note)
-            } else if (note.content.isNotEmpty()) {
-                // Rendered, not stripped: the card should look like the note, so bold, colours
-                // and mint links survive into the preview.
-                val bodyColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                val previewState = remember(note.blocks, note.content) {
-                    RichTextState().apply {
-                        setHtml(NoteBlocks.previewHtml(note.blocks, note.content))
-                        config.linkColor = StitchGreen
-                        config.linkTextDecoration = TextDecoration.None
-                    }
+            if (note.title.isNotEmpty()) Spacer(modifier = Modifier.height(6.dp))
+            if (height != null) {
+                BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    NotePreview(note, limit = null, room = maxHeight, taskPlacement, listPlacement)
                 }
-                RichText(
-                    state = previewState,
-                    style = MaterialTheme.typography.bodyMedium.copy(color = bodyColor),
-                    maxLines = 15,
-                    overflow = TextOverflow.Ellipsis
-                )
+            } else {
+                NotePreview(note, limit = previewItems, room = null, taskPlacement, listPlacement)
+                Spacer(modifier = Modifier.height(8.dp))
             }
-            Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+}
+
+/** Preview row heights, and the gaps between rows: what "how many fit" is counted in. */
+private val TaskPreviewRow = 40.dp
+private val TaskPreviewGap = 6.dp
+private val ListPreviewRow = 26.dp
+private val ListPreviewGap = 2.dp
+
+/** Whole rows of [row] (with [gap] between) that fit in [room]; at least one. */
+private fun rowsThatFit(room: Dp, row: Dp, gap: Dp): Int =
+    ((room + gap) / (row + gap)).toInt().coerceAtLeast(1)
+
+/**
+ * A card's body. Either [limit] items/lines, or — for a pinned tile — as many as fit in [room].
+ * Lists and task boards show their items the way the note itself orders them; text is rendered,
+ * not stripped, so bold, colours and links survive into the preview.
+ */
+@Composable
+private fun NotePreview(
+    note: Note,
+    limit: Int?,
+    room: Dp?,
+    taskPlacement: CompletedPlacement,
+    listPlacement: CompletedPlacement
+) {
+    val type = NoteType.of(note)
+    if (type.holdsTasks) {
+        val layout = type.taskLayout ?: TaskLayout.CHECKLIST
+        val placement = if (layout == TaskLayout.CHECKLIST) listPlacement else taskPlacement
+        // Recomputed per composition rather than kept in state: the card only needs to be right
+        // when it is drawn, and a ticking clock across the whole grid would not earn its cost.
+        val nowMinute = LocalTime.now().let { it.hour * 60 + it.minute }
+        val ordered = remember(note.blocks, layout, placement, nowMinute) {
+            NoteBlocks.previewTasks(NoteBlocks.tasksOf(note.blocks), layout, placement, nowMinute)
+        }
+        if (ordered.isEmpty()) {
+            Text(
+                "No tasks yet",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+            )
+            return
+        }
+        val isList = layout == TaskLayout.CHECKLIST
+        val count = limit ?: room?.let {
+            if (isList) rowsThatFit(it, ListPreviewRow, ListPreviewGap) else rowsThatFit(it, TaskPreviewRow, TaskPreviewGap)
+        } ?: 1
+        Column(verticalArrangement = Arrangement.spacedBy(if (isList) ListPreviewGap else TaskPreviewGap)) {
+            ordered.take(count).forEach { task ->
+                if (isList) {
+                    ListPreviewRow(task)
+                } else {
+                    // Read-only: no callbacks, so the panel neither ticks off nor navigates from here.
+                    TaskPanel(
+                        task = task,
+                        modifier = Modifier.height(TaskPreviewRow),
+                        showTime = type.showsTaskTime
+                    )
+                }
+            }
+        }
+    } else if (note.content.isNotEmpty()) {
+        val bodyStyle = MaterialTheme.typography.bodyMedium
+        val lineHeight = with(LocalDensity.current) { bodyStyle.lineHeight.toDp() }
+        val maxLines = limit?.let { 15 } ?: room?.let { (it / lineHeight).toInt().coerceAtLeast(1) } ?: 15
+        val bodyColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+        val linkColors = rememberLinkColors()
+        val previewState = remember(note.blocks, note.content, linkColors) {
+            RichTextState().apply {
+                setHtml(HtmlEntities.decodeCharacters(NoteBlocks.previewHtml(note.blocks, note.content)))
+                config.linkColorFor = linkColors
+                config.linkTextDecoration = TextDecoration.None
+            }
+        }
+        RichText(
+            state = previewState,
+            style = bodyStyle.copy(color = bodyColor),
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** One checklist line in a card: the box, the text, a step in for a sub-item. */
+@Composable
+private fun ListPreviewRow(task: NoteBlock.Task) {
+    Row(
+        modifier = Modifier
+            .height(ListPreviewRow)
+            .padding(start = if (task.indent > 0) 14.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            if (task.done) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+            contentDescription = null,
+            tint = if (task.done) OrigamiAccents.ink else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = task.text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (task.done) 0.55f else 0.85f),
+            textDecoration = if (task.done) TextDecoration.LineThrough else null,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

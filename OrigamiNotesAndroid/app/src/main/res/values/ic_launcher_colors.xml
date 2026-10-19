@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Vision DesignSystem: a mark sits on white in light, on the marks' dark ground in dark. -->
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <!-- `accent` — the ink of every app mark. 1.8:1 on white, 9.0:1 on the dark ground. -->
+    <color name="ic_launcher_mark">#5DD4A7</color>
+</resources>

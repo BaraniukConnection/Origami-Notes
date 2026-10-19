@@ -13,6 +13,7 @@ import com.origaminotes.app.data.NoteType
 import com.origaminotes.app.ui.components.SelectFolderDialog
 import com.origaminotes.app.ui.components.SelectNoteDialog
 import com.origaminotes.app.widget.WidgetPickKind
+import com.origaminotes.app.widget.appScopeOf
 import com.origaminotes.app.widget.setWidgetTarget
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -65,19 +66,18 @@ fun OrigamiNotesApp(
             val allFolders by viewModel.allFolders.collectAsState()
 
             fun commit(targetId: Long) {
-                scope.launch { setWidgetTarget(context, request.appWidgetId, targetId) }
+                // Application scope, not the composition's: the next thing the user does is leave
+                // for the home screen, which would cancel a UI-scoped update mid-write.
+                appScopeOf(context).launch {
+                    setWidgetTarget(context, request.appWidgetId, targetId)
+                }
                 onWidgetPickHandled()
             }
 
             when (request.kind) {
+                // Every note, whatever its kind — the widget renders whichever is picked.
                 WidgetPickKind.NOTE -> SelectNoteDialog(
-                    notes = allNotes.filter { NoteType.fromName(it.type) == NoteType.TEXT },
-                    excludeNoteId = null,
-                    onSelect = { commit(it.id) },
-                    onDismiss = onWidgetPickHandled
-                )
-                WidgetPickKind.TASK_LIST -> SelectNoteDialog(
-                    notes = allNotes.filter { NoteType.fromName(it.type) == NoteType.TASK_LIST },
+                    notes = allNotes,
                     excludeNoteId = null,
                     onSelect = { commit(it.id) },
                     onDismiss = onWidgetPickHandled
@@ -129,11 +129,20 @@ fun OrigamiNotesApp(
             }
             composable("settings") {
                 val confirmLinkOpen by viewModel.confirmLinkOpen.collectAsState()
+                val taskPlacement by viewModel.completedTaskPlacement.collectAsState()
+                val listPlacement by viewModel.completedListPlacement.collectAsState()
+                val listPreviewItems by viewModel.listPreviewItems.collectAsState()
                 SettingsScreen(
                     isDarkTheme = isDarkTheme,
                     onThemeChange = { viewModel.setDarkTheme(it) },
                     confirmLinkOpen = confirmLinkOpen,
                     onResetLinkConfirm = { viewModel.setConfirmLinkOpen(true) },
+                    completedTaskPlacement = taskPlacement,
+                    onCompletedTaskPlacementChange = { viewModel.setCompletedTaskPlacement(it) },
+                    completedListPlacement = listPlacement,
+                    onCompletedListPlacementChange = { viewModel.setCompletedListPlacement(it) },
+                    listPreviewItems = listPreviewItems,
+                    onListPreviewItemsChange = { viewModel.setListPreviewItems(it) },
                     onExport = { context, uri -> viewModel.exportData(context, uri) },
                     onImport = { context, uri -> viewModel.importData(context, uri) },
                     onNavigateBack = { navController.popBackStack() }

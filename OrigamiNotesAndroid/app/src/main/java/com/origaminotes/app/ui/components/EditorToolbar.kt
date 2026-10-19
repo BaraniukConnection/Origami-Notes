@@ -43,9 +43,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
+import com.origaminotes.app.ui.theme.EditorToolActive
 import com.origaminotes.app.ui.theme.EditorToolbarDark
 import com.origaminotes.app.ui.theme.EditorToolbarDivider
-import com.origaminotes.app.ui.theme.StitchGreen
+import com.origaminotes.app.ui.theme.OxygenAccent
+import com.origaminotes.app.ui.theme.OrigamiAccents
 
 /** Text sizes offered by the toolbar's size menu. */
 enum class EditorTextSize(val label: String, val sp: Int) {
@@ -139,7 +141,7 @@ fun EditorToolbar(
                             Text(
                                 size.label,
                                 fontSize = size.sp.sp,
-                                color = if (isCurrent) StitchGreen else MaterialTheme.colorScheme.onSurface,
+                                color = if (isCurrent) OrigamiAccents.ink else MaterialTheme.colorScheme.onSurface,
                                 fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
                             )
                         },
@@ -213,7 +215,7 @@ private fun ToolbarButton(
         modifier = Modifier
             .size(42.dp)
             .background(
-                color = if (active) StitchGreen.copy(alpha = 0.18f) else Color.Transparent,
+                color = if (active) EditorToolActive else Color.Transparent,
                 shape = RoundedCornerShape(10.dp)
             )
     ) {
@@ -221,7 +223,7 @@ private fun ToolbarButton(
             icon,
             contentDescription = label,
             // A chosen color previews itself on the icon; otherwise mint when on, muted when off.
-            tint = accent ?: if (active) StitchGreen else Color(0xFFBFD9CE),
+            tint = accent ?: if (active) OxygenAccent else Color(0xFFBFD9CE),
             modifier = Modifier.size(21.dp)
         )
     }

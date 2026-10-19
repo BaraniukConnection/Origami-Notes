@@ -44,7 +44,9 @@ import java.time.LocalTime
 private data class WidgetTask(
     val noteId: Long,
     val noteTitle: String,
-    val task: NoteBlock.Task
+    val task: NoteBlock.Task,
+    /** False for panels and checklists: their tasks keep a start time nothing ever shows. */
+    val showTime: Boolean
 )
 
 private const val MAX_TASKS = 12
@@ -67,9 +69,12 @@ class TasksWidget : GlanceAppWidget() {
         val nowMinute = LocalTime.now().let { it.hour * 60 + it.minute }
 
         val tasks = repositoryOf(context).getAllNotesOnce()
-            .filter { NoteType.fromName(it.type) == NoteType.TASK_LIST }
+            .filter { NoteType.of(it).holdsTasks }
             .flatMap { note ->
-                NoteBlocks.tasksOf(note.blocks).map { WidgetTask(note.id, note.title, it) }
+                val showTime = NoteType.of(note).showsTaskTime
+                NoteBlocks.tasksOf(note.blocks).map {
+                    WidgetTask(note.id, note.title, it, showTime)
+                }
             }
             // Keep anything unfinished plus whatever is still ahead: a completed task that has
             // not happened yet is still useful context, a completed past one is just noise.
@@ -81,7 +86,7 @@ class TasksWidget : GlanceAppWidget() {
             GlanceTheme {
                 WidgetFrame(title = "Tasks", count = tasks.size) {
                     if (tasks.isEmpty()) {
-                        EmptyHint("Nothing left today")
+                        Hint("Nothing left today")
                     } else {
                         LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
                             items(tasks, itemId = { it.task.id.hashCode().toLong() }) { entry ->
@@ -136,12 +141,19 @@ private fun TaskRow(entry: WidgetTask) {
                 ),
                 maxLines = 1
             )
-            Text(
-                text = "${NoteBlocks.formatTime(task.startMinute)}–${NoteBlocks.formatTime(task.endMinute)}" +
-                    entry.noteTitle.takeIf { it.isNotBlank() }?.let { "  ·  $it" }.orEmpty(),
-                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp),
-                maxLines = 1
-            )
+            val time = if (entry.showTime) {
+                "${NoteBlocks.formatTime(task.startMinute)}–${NoteBlocks.formatTime(task.endMinute)}"
+            } else ""
+            val caption = listOf(time, entry.noteTitle.trim())
+                .filter { it.isNotEmpty() }
+                .joinToString("  ·  ")
+            if (caption.isNotEmpty()) {
+                Text(
+                    text = caption,
+                    style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp),
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -179,4 +191,44 @@ class ToggleTaskAction : ActionCallback {
 
 class TasksWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = TasksWidget()
+}
+
+/** Header with a count, then the list. */
+@Composable
+private fun WidgetFrame(
+    title: String,
+    count: Int,
+    content: @Composable () -> Unit
+) {
+    val context = LocalContext.current
+    Column(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .background(GlanceTheme.colors.background)
+            .cornerRadius(16.dp)
+            .padding(10.dp)
+    ) {
+        Row(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .clickable(actionStartActivity(openAppIntent(context))),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = TextStyle(
+                    color = GlanceTheme.colors.primary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            )
+            Spacer(GlanceModifier.defaultWeight())
+            Text(
+                text = count.toString(),
+                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp)
+            )
+        }
+        Spacer(GlanceModifier.height(8.dp))
+        content()
+    }
 }

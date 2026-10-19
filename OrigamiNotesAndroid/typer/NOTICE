@@ -1,0 +1,20 @@
+VDS: Typer
+
+Based on Compose Rich Editor 1.0.0-rc10
+Copyright (c) Mohamed Rejeb
+https://github.com/MohamedRejeb/compose-rich-editor
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Modified for Origami Notes. Changes from upstream rc10:
+- Merged from Kotlin Multiplatform into a single Android library module
+  (expect/actual declarations replaced with their Android implementations).
+- Removed the Markdown parser (setMarkdown/toMarkdown) and the Material 2 editor variants.
+- Links: RichTextConfig.linkColorFor picks a colour per URL; RichTextState.onLinkClick is called
+  when a link is tapped in the editor (BasicRichTextEditor), hit-tested on the glyphs (getLinkAt).
+- A selection starting, changing or ending now rebuilds the annotated string, so a background
+  applied to selected text shows as soon as the selection goes (it was hidden until the next edit).
+- The caret is kept on its line when the keyboard steps over a paragraph separator right after
+  committing a suggestion or correction (paragraph breaks reach the IME as spaces).
+- Typing right after a link that ends a line stays on that line: getOrCreateRichSpanByTextIndex
+  gives the new text its own span after the link instead of the next paragraph's first span.
+- JVM regression tests in src/test (TyperRegressionTest).

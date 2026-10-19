@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "OrigamiNotes"
 include(":app")
+include(":typer")

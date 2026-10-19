@@ -26,29 +26,27 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerEvent
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.SpanStyle
@@ -66,10 +64,14 @@ import com.mohamedrejeb.richeditor.ui.material3.RichTextEditor
 import com.mohamedrejeb.richeditor.ui.material3.RichTextEditorDefaults
 import com.origaminotes.app.data.Note
 import com.origaminotes.app.data.NoteBlock
+import com.origaminotes.app.data.HtmlEntities
 import com.origaminotes.app.data.NoteBlocks
 import com.origaminotes.app.data.NoteType
+import com.origaminotes.app.data.TaskLayout
 import com.origaminotes.app.ui.OrigamiNotesViewModel
+import com.origaminotes.app.data.CompletedPlacement
 import com.origaminotes.app.ui.components.TaskDayView
+import com.origaminotes.app.ui.theme.OrigamiAccents
 import com.origaminotes.app.ui.components.EditorFormatState
 import com.origaminotes.app.ui.components.EditorTextSize
 import com.origaminotes.app.ui.components.EditorToolbar
@@ -77,8 +79,8 @@ import com.origaminotes.app.ui.components.ConfirmOpenLinkDialog
 import com.origaminotes.app.ui.components.SelectNoteDialog
 import com.origaminotes.app.ui.components.UrlDetector
 import com.origaminotes.app.ui.components.WebLinkDialog
-import com.origaminotes.app.ui.theme.StitchGreen
-import kotlinx.coroutines.launch
+import com.origaminotes.app.ui.components.rememberLinkColors
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,10 +93,10 @@ fun EditorScreen(
     initialType: NoteType = NoteType.DEFAULT
 ) {
     var noteType by remember { mutableStateOf(initialType) }
-    // New task lists start as a plain checklist; the time table is opt-in.
-    var timeTable by remember { mutableStateOf(false) }
     val allNotes by viewModel.allNotes.collectAsState()
     val confirmLinkOpen by viewModel.confirmLinkOpen.collectAsState()
+    val taskPlacement by viewModel.completedTaskPlacement.collectAsState()
+    val listPlacement by viewModel.completedListPlacement.collectAsState()
     var showNotePicker by remember { mutableStateOf(false) }
     var showWebLinkDialog by remember { mutableStateOf(false) }
     var pendingLinkUrl by remember { mutableStateOf<String?>(null) }
@@ -104,6 +106,8 @@ fun EditorScreen(
     var isLoaded by remember { mutableStateOf(noteId == null) }
     // Keeps the original note so saveNote() can update without re-querying StateFlow
     var loadedNote by remember { mutableStateOf<Note?>(null) }
+    // Guards the window between asking for an insert and being told the new id.
+    var isCreating by remember { mutableStateOf(false) }
 
     val blocks = remember { mutableStateListOf<NoteBlock>(NoteBlock.Text()) }
     // Every text block's live editor state, keyed by block id. A plain Column keeps all blocks
@@ -123,12 +127,11 @@ fun EditorScreen(
                 title = note.title
                 isPinned = note.isPinned
                 noteType = NoteType.fromName(note.type)
-                timeTable = NoteBlocks.timeTableOf(note.blocks)
                 blocks.clear()
                 blocks.addAll(NoteBlocks.decode(note.blocks, note.content))
                 viewModel.markNoteOpened(noteId, openedAt)
             }
-        } else if (initialType == NoteType.TASK_LIST) {
+        } else if (initialType.holdsTasks) {
             // A new task list starts empty; the default text block belongs to text notes only.
             blocks.clear()
         }
@@ -138,7 +141,12 @@ fun EditorScreen(
     /** Pulls the current HTML out of every live editor before persisting. */
     fun currentBlocks(): List<NoteBlock> = blocks.map { block ->
         when (block) {
-            is NoteBlock.Text -> block.copy(html = blockStates[block.id]?.toHtml() ?: block.html)
+            is NoteBlock.Text -> block.copy(
+                // Decoded on the way out: entity-escaped text loses the spaces between
+                // words when read back. See HtmlEntities.
+                html = blockStates[block.id]?.toHtml()?.let(HtmlEntities::decodeCharacters)
+                    ?: block.html
+            )
             // Task edits are committed straight into `blocks`, so there is no live state to pull.
             is NoteBlock.Task -> block
         }
@@ -165,11 +173,18 @@ fun EditorScreen(
         val current = currentBlocks()
         val plain = currentPlainText(current)
         if (title.isBlank() && plain.isBlank()) return
-        val json = NoteBlocks.encode(current, timeTable)
-        if (noteId == null) {
-            viewModel.addNote(title, plain, json, noteType)
+        val json = NoteBlocks.encode(current)
+        val existing = loadedNote
+        if (existing == null) {
+            // Only the first save creates. Later ones find loadedNote set and go to update,
+            // so Back followed by ON_STOP no longer leaves two copies behind.
+            if (isCreating) return
+            isCreating = true
+            viewModel.addNote(title, plain, json, noteType) { created ->
+                loadedNote = created
+                isCreating = false
+            }
         } else {
-            val existing = loadedNote ?: return
             val updated = existing.copy(
                 title = title, content = plain, blocks = json, isPinned = isPinned
             )
@@ -181,6 +196,17 @@ fun EditorScreen(
                 updated.isPinned != existing.isPinned
             if (changed) viewModel.updateNote(updated)
         }
+    }
+
+    // Back and the toolbar arrow are not the only ways out: Home, recents, screen off and a
+    // process kill all leave without them. ON_STOP is the last callback guaranteed in every case.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) saveNote()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     BackHandler {
@@ -222,7 +248,7 @@ fun EditorScreen(
                         Icon(
                             if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                             contentDescription = "Pin",
-                            tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            tint = if (isPinned) OrigamiAccents.ink else MaterialTheme.colorScheme.onSurface
                         )
                     }
                     if (noteId != null) {
@@ -244,7 +270,7 @@ fun EditorScreen(
         // lambdas here instead left Scaffold's bottomBar subcomposition with unbalanced groups
         // and crashed in IntStack.peek2.
         bottomBar = {
-            if (noteType != NoteType.TASK_LIST) {
+            if (!noteType.holdsTasks) {
             EditorToolbar(
                 state = formatState,
                 onToggleBold = { focusedState?.toggleSpanStyle(SpanStyle(fontWeight = FontWeight.Bold)) },
@@ -314,15 +340,22 @@ fun EditorScreen(
             // if/else rather than an early `return@Column`: returning out of a @Composable
             // lambda leaves the composer's group stack unbalanced, which is what crashed the
             // content subcomposition with IntStack.peek2 index=-2.
-            if (noteType == NoteType.TASK_LIST) {
+            if (noteType.holdsTasks) {
                 TaskDayView(
-                    tasks = blocks.filterIsInstance<NoteBlock.Task>().sortedBy { it.startMinute },
+                    tasks = blocks.filterIsInstance<NoteBlock.Task>().sortedBy { it.order },
                     onTasksChange = { updated ->
                         blocks.clear()
-                        blocks.addAll(updated.sortedBy { it.startMinute })
+                        // Renumbered from the list the view handed back, so order always
+                        // matches what is on screen — including after a future drag.
+                        blocks.addAll(updated.mapIndexed { i, t -> t.copy(order = i) })
                     },
-                    timeTable = timeTable,
-                    onTimeTableChange = { timeTable = it },
+                    layout = noteType.taskLayout ?: TaskLayout.CHECKLIST,
+                    completedPlacement =
+                        if (CompletedPlacement.keyFor(noteType) == CompletedPlacement.LIST_KEY) {
+                            listPlacement
+                        } else {
+                            taskPlacement
+                        },
                     modifier = Modifier.weight(1f)
                 )
             } else {
@@ -451,14 +484,22 @@ private fun TextBlockEditor(
     onLinkTap: (String) -> Unit
 ) {
     val state = rememberRichTextState()
-    val scope = rememberCoroutineScope()
+
+    // Note links in the accent, web links in blue.
+    val linkColors = rememberLinkColors()
+    LaunchedEffect(state, linkColors) { state.config.linkColorFor = linkColors }
+
+    // Typer reports link taps itself; the latest callback is read at tap time.
+    val currentOnLinkTap by rememberUpdatedState(onLinkTap)
+    LaunchedEffect(state) { state.onLinkClick = { url -> currentOnLinkTap(url) } }
 
     // setHtml only on first bind: re-running it on every recomposition would fight the user's
     // typing and reset the caret.
     LaunchedEffect(state) {
-        state.setHtml(block.html)
-        // Note links read as mint pills, not as underlined web links.
-        state.config.linkColor = StitchGreen
+        // Also on the way in: notes stored before the decode existed still hold entity
+        // runs, and feeding those to setHtml is what drops the spaces.
+        state.setHtml(HtmlEntities.decodeCharacters(block.html))
+        // Note links read as accent pills, not as underlined web links.
         state.config.linkTextDecoration = TextDecoration.None
         onRegisterState(state)
     }
@@ -485,26 +526,5 @@ private fun TextBlockEditor(
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { if (it.isFocused) onFocused() }
-            // richeditor-compose never opens links itself — it has no UriHandler anywhere in the
-            // library — so the tap has to be spotted here. Observed in the Initial pass and never
-            // consumed, so the editor still places the caret exactly as before; once it has, the
-            // caret sits inside the link span and `isLink` answers whether one was hit.
-            .pointerInput(state) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    var event: PointerEvent
-                    do {
-                        event = awaitPointerEvent(PointerEventPass.Final)
-                    } while (event.changes.any { it.pressed })
-
-                    scope.launch {
-                        // Two frames: one for the editor to commit the new selection, one to be
-                        // safe against it landing a frame later.
-                        withFrameNanos {}
-                        withFrameNanos {}
-                        if (state.isLink) state.selectedLinkUrl?.let(onLinkTap)
-                    }
-                }
-            }
     )
 }

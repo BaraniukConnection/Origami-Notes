@@ -25,17 +25,6 @@
             </intent-filter>
         </activity>
 
-        <receiver
-            android:name=".widget.NotesWidgetReceiver"
-            android:label="@string/widget_notes_label"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/notes_widget_info" />
-        </receiver>
 
         <receiver
             android:name=".widget.TasksWidgetReceiver"
@@ -61,17 +50,6 @@
                 android:resource="@xml/one_note_widget_info" />
         </receiver>
 
-        <receiver
-            android:name=".widget.OneTaskWidgetReceiver"
-            android:label="@string/widget_one_task_label"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/one_task_widget_info" />
-        </receiver>
 
         <receiver
             android:name=".widget.OneFolderWidgetReceiver"

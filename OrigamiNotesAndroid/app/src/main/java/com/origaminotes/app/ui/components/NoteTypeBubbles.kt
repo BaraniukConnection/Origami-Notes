@@ -14,9 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -31,36 +28,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.origaminotes.app.data.NoteType
 import com.origaminotes.app.ui.theme.OrigamiAccents
-import com.origaminotes.app.ui.theme.StitchGreen
-
-/**
- * Note kinds offered when the add button is held.
- *
- * Five are planned; the two that exist are listed. [NoteTypeBubbles] lays out however many are
- * here, so adding Whiteboard/Drawing/List later needs no layout change.
- */
-private data class BubbleOption(
-    val type: NoteType,
-    val icon: ImageVector,
-    val label: String
-)
-
-private val Options = listOf(
-    BubbleOption(NoteType.TEXT, Icons.Default.Description, "Note"),
-    BubbleOption(NoteType.TASK_LIST, Icons.Default.Checklist, "Task list")
-)
+import com.origaminotes.app.ui.theme.OxygenAccent
 
 /**
  * Panel of type bubbles that rises above the add button on a long press.
  *
- * A plain tap still creates a text note, so the shortcut stays the default and this is an
- * addition rather than a new step.
+ * Driven straight off [NoteType.offered], so a new kind appears here with no change to this file.
  */
 @Composable
 fun NoteTypeBubbles(
@@ -86,15 +64,15 @@ fun NoteTypeBubbles(
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Options.forEach { option ->
+            NoteType.offered.forEach { option ->
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.clickable { onPick(option.type) }
+                    modifier = Modifier.clickable { onPick(option) }
                 ) {
                     Box(
                         modifier = Modifier
                             .size(52.dp)
-                            .background(StitchGreen, CircleShape),
+                            .background(OxygenAccent, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(

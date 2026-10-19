@@ -28,11 +28,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.origaminotes.app.data.NoteBlock
 import com.origaminotes.app.ui.theme.OrigamiAccents
-import com.origaminotes.app.ui.theme.StitchGreen
+import com.origaminotes.app.ui.theme.OxygenAccent
+
+/**
+ * Colour for a link, by kind: note links in the accent, web links in blue. Shared by the editor
+ * and the Dashboard previews so a link looks the same in both.
+ */
+@Composable
+fun rememberLinkColors(): (url: String) -> Color {
+    val noteLink = OrigamiAccents.ink
+    val webLink = OrigamiAccents.webLink
+    return remember(noteLink, webLink) {
+        { url -> if (NoteBlock.noteIdFrom(url) != null) noteLink else webLink }
+    }
+}
 
 /** Prompts for a web address to attach to the current selection. */
 @Composable
@@ -49,7 +64,7 @@ fun WebLinkDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         title = {
-            Text("Link to Web Page", color = StitchGreen, style = MaterialTheme.typography.titleLarge)
+            Text("Link to Web Page", color = OrigamiAccents.ink, style = MaterialTheme.typography.titleLarge)
         },
         text = {
             OutlinedTextField(
@@ -58,14 +73,14 @@ fun WebLinkDialog(
                 placeholder = {
                     Text("example.com/page", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 },
-                leadingIcon = { Icon(Icons.Default.Language, null, tint = StitchGreen) },
+                leadingIcon = { Icon(Icons.Default.Language, null, tint = OrigamiAccents.ink) },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor   = StitchGreen,
+                    focusedBorderColor   = OrigamiAccents.ink,
                     unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     focusedTextColor     = MaterialTheme.colorScheme.onSurface,
                     unfocusedTextColor   = MaterialTheme.colorScheme.onSurface,
-                    cursorColor          = StitchGreen
+                    cursorColor          = OrigamiAccents.ink
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -75,7 +90,7 @@ fun WebLinkDialog(
                 onClick = { if (isValid) onConfirm(normalizeUrl(trimmed)) },
                 enabled = isValid,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = StitchGreen,
+                    containerColor = OxygenAccent,
                     contentColor = OrigamiAccents.onAccent
                 )
             ) { Text("Add link") }
@@ -132,7 +147,7 @@ fun ConfirmOpenLinkDialog(
                         checked = dontAskAgain,
                         onCheckedChange = { dontAskAgain = it },
                         colors = CheckboxDefaults.colors(
-                            checkedColor = StitchGreen,
+                            checkedColor = OxygenAccent,
                             checkmarkColor = OrigamiAccents.onAccent
                         )
                     )
@@ -149,7 +164,7 @@ fun ConfirmOpenLinkDialog(
             Button(
                 onClick = { onConfirm(dontAskAgain) },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = StitchGreen,
+                    containerColor = OxygenAccent,
                     contentColor = OrigamiAccents.onAccent
                 )
             ) { Text("Open") }

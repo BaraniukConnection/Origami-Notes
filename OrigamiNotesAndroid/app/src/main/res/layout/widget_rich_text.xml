@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The one thing Glance cannot draw: glance's Text takes a String and one style for the whole run,
+  so bold, colour and links inside a sentence are impossible there. A real TextView fed a Spanned
+  renders the note's own markup, and Glance embeds it through AndroidRemoteViews.
+-->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_rich_text"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:textSize="12sp"
+    android:lineSpacingExtra="2dp"
+    android:paddingBottom="2dp" />
