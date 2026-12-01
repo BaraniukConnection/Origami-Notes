@@ -10,7 +10,8 @@ import com.origaminotes.core.model.Folder
 import com.origaminotes.core.model.Note
 import com.origaminotes.core.model.NoteSortMode
 import com.origaminotes.core.model.PinSize
-import com.origaminotes.core.model.matches
+import com.origaminotes.core.logic.NoteSearch
+import com.origaminotes.core.logic.SearchHit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,18 +54,33 @@ class HomeViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /**
-     * The Dashboard's notes: those of the selected folder, narrowed by the search, in the chosen
-     * order. The database is only asked again when the folder changes — typing in the search box
-     * or switching the sort mode re-reads nothing.
+     * The Dashboard's notes: those of the selected folder, in the chosen order. The database is
+     * only asked again when the folder changes — switching the sort mode re-reads nothing.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     val notes: StateFlow<List<Note>> = combine(
         _uiState.map { it.selectedFolder?.id }.distinctUntilChanged()
             .flatMapLatest { notesRepository.observeNotesIn(it) },
-        _uiState.map { it.searchQuery.lowercase() }.distinctUntilChanged(),
         settings.map { it.sortMode }.distinctUntilChanged()
-    ) { folderNotes, query, sortMode ->
-        folderNotes.filter { it.matches(query) }.sortedWith(sortMode.dashboardOrder())
+    ) { folderNotes, sortMode ->
+        folderNotes.sortedWith(sortMode.dashboardOrder())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * What the search finds across EVERY note — any folder, any kind — with each one's folder
+     * path, in the chosen order. Empty while the query is blank: the Dashboard then shows the
+     * folder as usual. Worked out off the main thread.
+     */
+    val searchHits: StateFlow<List<SearchHit>> = combine(
+        allNotes,
+        allFolders,
+        _uiState.map { if (it.isSearchActive) it.searchQuery else "" }.distinctUntilChanged(),
+        settings.map { it.sortMode }.distinctUntilChanged()
+    ) { notes, folders, query, sortMode ->
+        val order = sortMode.dashboardOrder()
+        NoteSearch.search(query, notes, folders).sortedWith { a, b -> order.compare(a.note, b.note) }
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -72,6 +88,9 @@ class HomeViewModel(
     // ── Folder selection and search ──────────────────────────────────────────
 
     fun selectFolder(folder: Folder?) = _uiState.update { it.copy(selectedFolder = folder) }
+
+    /** The Notes tab pressed again: back to Home, with the search closed and cleared. */
+    fun goHome() = _uiState.update { HomeUiState() }
 
     fun onSearchQueryChanged(query: String) = _uiState.update { it.copy(searchQuery = query) }
 
@@ -103,6 +122,10 @@ class HomeViewModel(
     // ── Folders ──────────────────────────────────────────────────────────────
 
     fun createFolder(name: String) = write("create folder '$name'") { notesRepository.createFolder(name, parentId = null) }
+
+    /** A tree drag: [folder] into [parentId] (`null` = the top level), saved straight away. */
+    fun moveFolder(folder: Folder, parentId: Long?) =
+        write("move folder ${folder.id} to $parentId") { notesRepository.moveFolder(folder.id, parentId) }
 
     fun deleteFolder(folder: Folder) = write("delete folder ${folder.id}") { notesRepository.deleteFolder(folder) }
 

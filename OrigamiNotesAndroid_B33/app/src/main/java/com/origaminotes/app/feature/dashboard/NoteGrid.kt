@@ -128,7 +128,9 @@ fun NoteGrid(
     previewItems: Int = 2,
     taskPlacement: CompletedPlacement = CompletedPlacement.DEFAULT,
     listPlacement: CompletedPlacement = CompletedPlacement.DEFAULT,
-    arrangement: PinArrangement? = null
+    arrangement: PinArrangement? = null,
+    /** Bumped to send the grid back to its top (the Notes tab pressed again). */
+    scrollToTop: Int = 0
 ) {
     val arranging = arrangement != null
     val pinnedAll = remember(notes) { notes.filter { it.isPinned } }
@@ -137,6 +139,7 @@ fun NoteGrid(
     fun sizeOf(note: Note) = arrangement?.sizes?.get(note.id) ?: PinSize.of(note)
 
     val gridState = rememberLazyStaggeredGridState()
+    LaunchedEffect(scrollToTop) { if (scrollToTop > 0) gridState.animateScrollToItem(0) }
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     // The drag gesture is set up once per tile; it must read the newest session, not the first.

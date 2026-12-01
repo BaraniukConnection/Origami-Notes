@@ -100,7 +100,7 @@ internal fun HomeTopBar(
                 TextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChanged,
-                    placeholder = { Text("Search notes...", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    placeholder = { Text("Search all notes…", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                     leadingIcon = { Icon(Icons.Default.Search, null, tint = OrigamiAccents.ink) },
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor   = MaterialTheme.colorScheme.surfaceVariant,

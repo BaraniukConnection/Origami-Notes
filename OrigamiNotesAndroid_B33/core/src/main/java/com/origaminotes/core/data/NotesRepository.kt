@@ -8,6 +8,7 @@ import com.origaminotes.core.logic.BackupCodec
 import com.origaminotes.core.logic.FolderTree
 import com.origaminotes.core.logic.NoteBlocks
 import com.origaminotes.core.logic.StoredHtmlRepair
+import com.origaminotes.core.logic.TreeMove
 import com.origaminotes.core.model.Folder
 import com.origaminotes.core.model.Note
 import com.origaminotes.core.model.NoteBlock
@@ -151,6 +152,19 @@ class NotesRepository(
 
     suspend fun renameFolder(id: Long, name: String) {
         folderDao.rename(id, name)
+        onDataChanged()
+    }
+
+    /**
+     * Moves a folder, with everything in it, into [parentId] (`null` = the top level), at the end
+     * of its new siblings — a tree drag outside Assign Mode. Refused (and nothing written) when it
+     * would put the folder inside itself; see [TreeMove].
+     */
+    suspend fun moveFolder(id: Long, parentId: Long?) {
+        db.withTransaction {
+            val folders = folderDao.getAll()
+            TreeMove.changed(folders, TreeMove.moveFolder(id, parentId, folders)).forEach { folderDao.update(it) }
+        }
         onDataChanged()
     }
 

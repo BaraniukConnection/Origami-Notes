@@ -47,7 +47,11 @@ fun BranchesPane(
     noteAssignments: Map<Long, Long?>,
     onFoldersChange: (List<Folder>) -> Unit,
     onNoteAssign: (noteId: Long, folderId: Long?) -> Unit,
-    onNoteSortOrdersChange: (Map<Long, Long>) -> Unit
+    onNoteSortOrdersChange: (Map<Long, Long>) -> Unit,
+    // Outside Assign Mode: a row dragged onto a folder (or the top level) moves at once.
+    onMoveFolder: (folder: Folder, parentId: Long?) -> Unit,
+    onMoveNote: (note: Note, folderId: Long?) -> Unit,
+    onDragStarted: () -> Unit
 ) {
     if (isAssignMode) {
         AssignModeList(
@@ -78,7 +82,10 @@ fun BranchesPane(
                 onFolderClick = onFolderClick,
                 onNoteClick = onNoteClick,
                 onLongPress = onContextFolder,
-                onNoteLongPress = onContextNote
+                onNoteLongPress = onContextNote,
+                onMoveFolder = onMoveFolder,
+                onMoveNote = onMoveNote,
+                onDragStarted = onDragStarted
             )
         }
     }

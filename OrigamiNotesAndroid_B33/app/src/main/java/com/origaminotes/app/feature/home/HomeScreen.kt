@@ -25,6 +25,7 @@ import com.origaminotes.app.feature.branches.BranchesPane
 import com.origaminotes.app.feature.dashboard.NoteGrid
 import com.origaminotes.app.feature.dashboard.NoteTypeBubbles
 import com.origaminotes.app.feature.dashboard.PinArrangement
+import com.origaminotes.app.feature.dashboard.SearchResults
 import com.origaminotes.app.ui.common.NewFolderDialog
 import com.origaminotes.app.ui.common.SpotlightOverlay
 import com.origaminotes.app.ui.theme.IslandLift
@@ -79,6 +80,8 @@ fun HomeScreen(
         label = "islandDrop"
     )
     val allFolders by viewModel.allFolders.collectAsState()
+    // Bumped when the Notes tab is pressed while it is already open: the grid goes to its top.
+    var scrollToTop by remember { mutableStateOf(0) }
 
     // A new note goes into the folder the Dashboard is showing.
     fun addNote(type: NoteType) = onAddNote(type, viewModel.uiState.value.selectedFolder?.id)
@@ -109,7 +112,11 @@ fun HomeScreen(
                     onFolderSelect = viewModel::selectFolder,
                     searchQuery = uiState.searchQuery,
                     isSearchActive = uiState.isSearchActive,
-                    onSearchToggle = viewModel::toggleSearch,
+                    onSearchToggle = {
+                        // Results are shown on the Dashboard, so opening the search goes there.
+                        if (!uiState.isSearchActive && !assign.isActive) tab = HomeTab.DASHBOARD
+                        viewModel.toggleSearch()
+                    },
                     onSearchQueryChanged = viewModel::onSearchQueryChanged,
                     tab = tab,
                     sortMode = settings.sortMode,
@@ -127,7 +134,7 @@ fun HomeScreen(
                     .nestedScroll(islandScroll)
             ) {
                 when (tab) {
-                    HomeTab.DASHBOARD -> DashboardTab(viewModel, arrange, overlays, onNoteClick)
+                    HomeTab.DASHBOARD -> DashboardTab(viewModel, arrange, overlays, onNoteClick, scrollToTop)
                     HomeTab.BRANCHES -> BranchesTab(
                         viewModel = viewModel,
                         assign = assign,
@@ -182,7 +189,14 @@ fun HomeScreen(
                 else -> IslandBottomBar(
                     tab = tab,
                     bubblesOpen = showTypeBubbles,
-                    onTabSelected = { tab = it },
+                    onTabSelected = { picked ->
+                        // A second press on the open Notes tab: back to Home, at the top, search closed.
+                        if (picked == HomeTab.DASHBOARD && tab == HomeTab.DASHBOARD && !arrange.isActive) {
+                            viewModel.goHome()
+                            scrollToTop++
+                        }
+                        tab = picked
+                    },
                     onAddClick = {
                         if (tab == HomeTab.BRANCHES) showNewFolderDialog = true else addNote(NoteType.DEFAULT)
                     },
@@ -215,12 +229,31 @@ private fun DashboardTab(
     viewModel: HomeViewModel,
     arrange: ArrangeSession,
     overlays: HomeOverlayState,
-    onNoteClick: (Long) -> Unit
+    onNoteClick: (Long) -> Unit,
+    scrollToTop: Int
 ) {
     val notes by viewModel.notes.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val uiState by viewModel.uiState.collectAsState()
+    val hits by viewModel.searchHits.collectAsState()
+
+    // A search covers every note in the app, so it replaces the folder's grid while it has words.
+    if (uiState.isSearchActive && uiState.searchQuery.isNotBlank() && !arrange.isActive) {
+        SearchResults(
+            hits = hits,
+            onNoteClick = onNoteClick,
+            onContextMenu = { note, anchor, bounds ->
+                overlays.openContextMenu(ContextTarget.DashNote(note, anchor, bounds))
+            },
+            previewItems = settings.listPreviewItems,
+            taskPlacement = settings.completedTaskPlacement,
+            listPlacement = settings.completedListPlacement
+        )
+        return
+    }
 
     NoteGrid(
+        scrollToTop = scrollToTop,
         notes = notes,
         onNoteClick = onNoteClick,
         onContextMenu = { note, anchor, bounds ->
@@ -267,7 +300,10 @@ private fun BranchesTab(
         noteAssignments = assign.noteAssignments,
         onFoldersChange = { assign.folders = it },
         onNoteAssign = { noteId, folderId -> assign.noteAssignments[noteId] = folderId },
-        onNoteSortOrdersChange = { assign.noteSortOrders.putAll(it) }
+        onNoteSortOrdersChange = { assign.noteSortOrders.putAll(it) },
+        onMoveFolder = viewModel::moveFolder,
+        onMoveNote = { note, folderId -> viewModel.moveNote(note.id, folderId) },
+        onDragStarted = overlays::closeContextMenu
     )
 }
 

@@ -92,7 +92,7 @@ object FolderTree {
     private fun renumbered(siblings: List<Folder>) = siblings.mapIndexed { i, folder -> folder.copy(sortOrder = i) }
 
     /** "Parent / Child / Leaf" for a folder. Bounded so a malformed parent chain can't hang. */
-    fun path(folder: Folder, folders: List<Folder>): String {
+    fun path(folder: Folder, folders: List<Folder>, separator: String = " / "): String {
         val segments = ArrayDeque(listOf(folder.name))
         var parentId = folder.parentId
         var hops = 0
@@ -101,7 +101,7 @@ object FolderTree {
             segments.addFirst(parent.name)
             parentId = parent.parentId
         }
-        return segments.joinToString(" / ")
+        return segments.joinToString(separator)
     }
 
     /**
