@@ -2,7 +2,6 @@ package com.origaminotes.app
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mohamedrejeb.richeditor.model.RichTextState
-import com.origaminotes.core.logic.HtmlEntities
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,21 +15,8 @@ class RichTextRoundTripTest {
 
     /** The path a note actually takes: edit -> toHtml -> store -> setHtml. */
     private fun roundTrip(text: String): String {
-        val html = HtmlEntities.decodeCharacters(RichTextState().setText(text).toHtml())
+        val html = RichTextState().setText(text).toHtml()
         return RichTextState().setHtml(html).toText()
-    }
-
-    /** Without the decode step, to keep the underlying library bug documented. */
-    private fun roundTripRaw(text: String): String =
-        RichTextState().setHtml(RichTextState().setText(text).toHtml()).toText()
-
-    @Test fun raw_library_round_trip_still_drops_cyrillic_spaces() {
-        assertEquals("РезюменаАІтренінг", roundTripRaw("Резюме на АІ тренінг"))
-    }
-
-    @Test fun structural_entities_are_not_decoded() {
-        val html = HtmlEntities.decodeCharacters("<p>a &amp; b &lt;tag&gt; \u0420</p>")
-        assertEquals("<p>a &amp; b &lt;tag&gt; \u0420</p>", html)
     }
 
     @Test fun latin_survives() {

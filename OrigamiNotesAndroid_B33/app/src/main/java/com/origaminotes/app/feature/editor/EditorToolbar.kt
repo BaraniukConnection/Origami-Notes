@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -74,7 +74,8 @@ data class EditorFormatState(
 private val FormatPalette = MarkColors
 
 /**
- * Formatting bar that sits directly above the keyboard.
+ * Formatting bar that sits directly above the keyboard: a solid `tool` strip, dark in both themes
+ * (Vision 2 SourApple keeps mobile tool strips and their menus solid — no glass).
  *
  * Scrolls horizontally: nine controls do not fit across a phone at a comfortable touch size,
  * and shrinking them below 40dp would break the minimum tap target.
@@ -118,7 +119,8 @@ fun EditorToolbar(
             )
             GlassDropdownMenu(
                 expanded = sizeMenuOpen,
-                onDismissRequest = { sizeMenuOpen = false }
+                onDismissRequest = { sizeMenuOpen = false },
+                solid = true
             ) {
                 EditorTextSize.entries.forEach { size ->
                     val isCurrent = size == state.size
@@ -127,7 +129,7 @@ fun EditorToolbar(
                             Text(
                                 size.label,
                                 fontSize = size.sp.sp,
-                                color = if (isCurrent) OrigamiAccents.ink else MaterialTheme.colorScheme.onSurface,
+                                color = if (isCurrent) OrigamiAccents.colors.accentInk else OrigamiAccents.colors.ink,
                                 fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
                             )
                         },
@@ -153,7 +155,7 @@ fun EditorToolbar(
                 icon = Icons.Default.FormatColorText,
                 label = "Text color",
                 active = state.textColor != null,
-                accent = state.textColor,
+                swatch = state.textColor,
                 onClick = { textColorMenuOpen = true }
             )
             ColorPickerMenu(
@@ -168,7 +170,7 @@ fun EditorToolbar(
                 icon = Icons.Default.FormatColorFill,
                 label = "Highlight color",
                 active = state.highlightColor != null,
-                accent = state.highlightColor,
+                swatch = state.highlightColor,
                 onClick = { highlightMenuOpen = true }
             )
             ColorPickerMenu(
@@ -193,25 +195,38 @@ private fun ToolbarButton(
     icon: ImageVector,
     label: String,
     active: Boolean,
-    accent: Color? = null,
+    swatch: Color? = null,
     onClick: () -> Unit
 ) {
+    val tools = OrigamiAccents.colors
     IconButton(
         onClick = onClick,
         modifier = Modifier
             .size(42.dp)
             .background(
-                color = if (active) OrigamiAccents.colors.toolActive else Color.Transparent,
-                shape = RoundedCornerShape(10.dp)
+                color = if (active) tools.toolActive else Color.Transparent,
+                shape = RoundedCornerShape(10.dp) // radius-sm
             )
     ) {
-        Icon(
-            icon,
-            contentDescription = label,
-            // A chosen color previews itself on the icon; otherwise mint when on, muted when off.
-            tint = accent ?: if (active) OxygenAccent else OrigamiAccents.colors.toolIcon,
-            modifier = Modifier.size(21.dp)
-        )
+        Box(contentAlignment = Alignment.BottomCenter) {
+            // tool-icon idle, accent on tool-active: both read on the dark strip in either theme.
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = if (active) OxygenAccent else tools.toolIcon,
+                modifier = Modifier.size(21.dp)
+            )
+            // A chosen colour shows as a bar under the icon, not as the icon's tint: several
+            // mark colours (slate, purple) would not read on the strip.
+            if (swatch != null) {
+                Box(
+                    Modifier
+                        .offset(y = 5.dp)
+                        .size(width = 18.dp, height = 3.dp)
+                        .background(swatch, RoundedCornerShape(2.dp))
+                )
+            }
+        }
     }
 }
 
@@ -233,12 +248,12 @@ private fun BoxScope.ColorPickerMenu(
     onDismiss: () -> Unit,
     onPick: (Color?) -> Unit
 ) {
-    GlassDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    GlassDropdownMenu(expanded = expanded, onDismissRequest = onDismiss, solid = true) {
         DropdownMenuItem(
             text = {
                 Text(
                     "None",
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = OrigamiAccents.colors.ink,
                     fontWeight = if (selected == null) FontWeight.SemiBold else FontWeight.Normal
                 )
             },

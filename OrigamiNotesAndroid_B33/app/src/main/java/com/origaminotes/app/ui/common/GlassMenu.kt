@@ -2,6 +2,7 @@ package com.origaminotes.app.ui.common
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -41,6 +43,9 @@ private val MenuShape = RoundedCornerShape(16.dp)
 private val MenuGap = 4.dp
 private val ScreenMargin = 8.dp
 
+/** A solid menu's lift: `elev-glass`, as for the glass one. */
+private val SolidMenuElevation = 12.dp
+
 /**
  * A drop-down menu that is glass (Vision DesignSystem 2: menus over content are frosted panes).
  *
@@ -51,18 +56,22 @@ private val ScreenMargin = 8.dp
  *
  * No scrim: a tap outside closes it, and so does Back. It takes no focus, so the keyboard stays up
  * and the selection being formatted stays selected.
+ *
+ * [solid]: a `surface` pane instead of glass (Vision 2 SourApple: mobile tool strips and what
+ * they open stay solid).
  */
 @Composable
 fun BoxScope.GlassDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
+    solid: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     var anchor by remember { mutableStateOf(Rect.Zero) }
     Box(Modifier.matchParentSize().onGloballyPositioned { anchor = it.rectInRoot() })
     if (!expanded) return
 
-    val shown = showOverlay(onDismissRequest) { MenuLayer(anchor, onDismissRequest, content) }
+    val shown = showOverlay(onDismissRequest) { MenuLayer(anchor, solid, onDismissRequest, content) }
     if (!shown) {
         // Outside a DialogHost: Material's own menu, solid.
         DropdownMenu(
@@ -76,7 +85,19 @@ fun BoxScope.GlassDropdownMenu(
 }
 
 @Composable
-private fun MenuLayer(anchor: Rect, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun MenuLayer(
+    anchor: Rect,
+    solid: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val pane = if (solid) {
+        Modifier
+            .shadow(SolidMenuElevation, MenuShape)
+            .background(OrigamiAccents.colors.surface, MenuShape)
+    } else {
+        Modifier.glass(Glass.surface, MenuShape)
+    }
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
     val progress by animateFloatAsState(if (visible) 1f else 0f, tween(160), label = "menu")
@@ -95,7 +116,7 @@ private fun MenuLayer(anchor: Rect, onDismiss: () -> Unit, content: @Composable 
                         scaleY = 0.9f + 0.1f * progress
                         transformOrigin = TransformOrigin(0.5f, 0f)
                     }
-                    .glass(Glass.surface, MenuShape)
+                    .then(pane)
                     .pointerInput(Unit) { detectTapGestures { } }
                     .width(IntrinsicSize.Max)
                     .widthIn(min = 112.dp, max = 280.dp)

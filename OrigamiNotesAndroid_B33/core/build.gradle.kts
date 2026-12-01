@@ -26,6 +26,9 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
 
+    // Entity decoding for the one-off stored-HTML repair (StoredHtmlRepair). Pure Kotlin.
+    implementation(libs.ksoup.entities)
+
     // Settings persistence
     implementation(libs.androidx.datastore.preferences)
 

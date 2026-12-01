@@ -224,9 +224,8 @@ object NoteBlocks {
     /**
      * Fallback HTML → text, used where no live editor state exists.
      *
-     * Handles tags and *numeric* entities. It cannot handle the full HTML5 named set the
-     * rich-text encoder emits (`&Ncy;`, `&period;`, `&sol;`, …) — for that the editor's own
-     * `toText()` is the source of truth, see the editor's plain-text mirror.
+     * Handles tags, numeric entities and the markup ones the encoder writes. Stored HTML is UTF-8
+     * (B33; older rows are rewritten by [StoredHtmlRepair]), so no named character entities remain.
      */
     private fun stripHtml(html: String): String = html
         .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")

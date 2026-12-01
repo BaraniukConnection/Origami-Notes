@@ -17,4 +17,10 @@ Modified for Origami Notes. Changes from upstream rc10:
   committing a suggestion or correction (paragraph breaks reach the IME as spaces).
 - Typing right after a link that ends a line stays on that line: getOrCreateRichSpanByTextIndex
   gives the new text its own span after the link instead of the next paragraph's first span.
+- HTML output keeps text as real UTF-8 and escapes only &, <, > and " (upstream wrote every
+  non-ASCII letter as a named entity, and spaces between entity runs were lost on reading).
+- The HTML parser keeps a space that sits between two entities or between two inline tags
+  (`<b>bold</b> <i>italic</i>`); upstream dropped it as layout whitespace.
+- After the keyboard steps over a paragraph separator in place of typing the space that follows
+  a committed suggestion, that space is typed, so the next word does not stick to it.
 - JVM regression tests in src/test (TyperRegressionTest).

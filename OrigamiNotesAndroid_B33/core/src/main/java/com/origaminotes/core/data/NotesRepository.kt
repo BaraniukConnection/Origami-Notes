@@ -7,6 +7,7 @@ import com.origaminotes.core.data.db.NoteDao
 import com.origaminotes.core.logic.BackupCodec
 import com.origaminotes.core.logic.FolderTree
 import com.origaminotes.core.logic.NoteBlocks
+import com.origaminotes.core.logic.StoredHtmlRepair
 import com.origaminotes.core.model.Folder
 import com.origaminotes.core.model.Note
 import com.origaminotes.core.model.NoteBlock
@@ -117,6 +118,13 @@ class NotesRepository(
         onDataChanged()
     }
 
+    /** Rewrites the stored blocks named in [blocks] (note id → JSON). A repair: modifiedAt is left alone. */
+    suspend fun rewriteBlocks(blocks: Map<Long, String>) {
+        if (blocks.isEmpty()) return
+        db.withTransaction { blocks.forEach { (id, json) -> noteDao.setBlocks(id, json) } }
+        onDataChanged()
+    }
+
     /** Flips one task's done flag — what a widget checkbox does, with no editor open. */
     suspend fun toggleTask(noteId: Long, taskId: String) {
         val note = noteDao.getById(noteId) ?: return
@@ -180,7 +188,10 @@ class NotesRepository(
         db.withTransaction {
             // Parents before children, or the foreign key refuses the child.
             FolderTree.parentsFirst(backup.folders).forEach { folderDao.insert(it) }
-            backup.notes.forEach { noteDao.insert(it) }
+            // A backup made before B33 holds entity-encoded HTML; store it as UTF-8 like the rest.
+            backup.notes.forEach { note ->
+                noteDao.insert(StoredHtmlRepair.repairBlocks(note.blocks)?.let { note.copy(blocks = it) } ?: note)
+            }
         }
         onDataChanged()
     }

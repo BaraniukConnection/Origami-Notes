@@ -46,7 +46,6 @@ import com.origaminotes.app.ui.common.TaskPanel
 import com.origaminotes.app.ui.common.rectInRoot
 import com.origaminotes.app.ui.common.rememberLinkColors
 import com.origaminotes.app.ui.theme.OrigamiAccents
-import com.origaminotes.core.logic.HtmlEntities
 import com.origaminotes.core.logic.NoteBlocks
 import com.origaminotes.core.model.CompletedPlacement
 import com.origaminotes.core.model.Note
@@ -199,7 +198,7 @@ private fun NotePreview(
         val linkColors = rememberLinkColors()
         val previewState = remember(note.blocks, note.content, linkColors) {
             RichTextState().apply {
-                setHtml(HtmlEntities.decodeCharacters(NoteBlocks.previewHtml(note.blocks, note.content)))
+                setHtml(NoteBlocks.previewHtml(note.blocks, note.content))
                 config.linkColorFor = linkColors
                 config.linkTextDecoration = TextDecoration.None
             }

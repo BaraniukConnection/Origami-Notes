@@ -33,6 +33,44 @@ class TyperRegressionTest {
         )
     }
 
+    // ── HTML encoder keeps real UTF-8 ───────────────────────────────────────────────────────────
+
+    @Test
+    fun cyrillicWithSpaces_roundTrips() {
+        val text = "Резюме на АІ тренінг"
+        val html = RichTextState().setText(text).toHtml()
+        assertEquals("<p>$text</p>", html)
+        assertEquals(text, state(html).toText())
+        // A second pass changes nothing either.
+        assertEquals(html, state(html).toHtml())
+    }
+
+    @Test
+    fun mixedScriptsAndPunctuation_roundTrip() {
+        val text = "Купити: хліб, молоко / сир — AI 2026 ✓"
+        assertEquals(text, state(RichTextState().setText(text).toHtml()).toText())
+    }
+
+    @Test
+    fun markupCharacters_areStillEscaped() {
+        val text = "a & b <tag> \"q\""
+        val html = RichTextState().setText(text).toHtml()
+        assertEquals("<p>a &amp; b &lt;tag&gt; &quot;q&quot;</p>", html)
+        assertEquals(text, state(html).toText())
+    }
+
+    @Test
+    fun spaceBetweenTwoFormattedWords_survives() {
+        val html = "<p><b>bold</b> <i>italic</i></p>"
+        assertEquals("bold italic", state(html).toText())
+    }
+
+    @Test
+    fun formattedCyrillic_keepsItsSpaces() {
+        val html = "<p><b>Резюме</b> на <i>АІ</i> тренінг</p>"
+        assertEquals("Резюме на АІ тренінг", state(state(html).toHtml()).toText())
+    }
+
     // ── Typing after a link that ends a line ────────────────────────────────────────────────────
 
     @Test
@@ -89,22 +127,44 @@ class TyperRegressionTest {
     // ── #30: keyboard steps over the paragraph separator after a commit ─────────────────────────
 
     @Test
-    fun imeCommitThatStepsOverLineBreakInSameBatch_keepsCaretOnLine() {
+    fun imeCommitThatStepsOverLineBreakInSameBatch_keepsCaretOnLineAndTypesTheSpace() {
         val s = state("<p>helo</p><p>World</p>")
         s.moveCaret(4)
         // "helo" -> "hello", and the caret placed one past the separator space.
         s.onTextFieldValueChange(TextFieldValue("hello World", TextRange(6)))
-        assertEquals(TextRange(5), s.selection)
-        assertEquals("<p>hello</p><p>World</p>", s.toHtml())
+        assertEquals(TextRange(6), s.selection)
+        assertEquals("<p>hello </p><p>World</p>", s.toHtml())
     }
 
     @Test
-    fun imeStepOverLineBreakRightAfterCommit_isIgnored() {
+    fun imeStepOverLineBreakRightAfterCommit_typesTheSpaceAndStaysOnLine() {
         val s = state("<p>helo</p><p>World</p>")
         s.moveCaret(4)
         s.onTextFieldValueChange(TextFieldValue("hello World", TextRange(5)))
         s.onTextFieldValueChange(TextFieldValue("hello World", TextRange(6)))
-        assertEquals(TextRange(5), s.selection)
+        assertEquals(TextRange(6), s.selection)
+        assertEquals("<p>hello </p><p>World</p>", s.toHtml())
+    }
+
+    /** #30 follow-up: after a suggestion at a line end, the next word must not stick to it. */
+    @Test
+    fun typingAfterSuggestionAtLineEnd_keepsWordsApart() {
+        val s = state("<p>helo</p><p>World</p>")
+        s.moveCaret(4)
+        s.onTextFieldValueChange(TextFieldValue("hello World", TextRange(6)))
+        s.type("there")
+        assertEquals("hello there\nWorld", s.toText())
+        assertEquals(TextRange(11), s.selection)
+    }
+
+    @Test
+    fun stepOverLineBreakAfterASpace_addsNoSecondSpace() {
+        val s = state("<p>hello</p><p>World</p>")
+        s.moveCaret(5)
+        s.type(" ")
+        s.onTextFieldValueChange(TextFieldValue("hello  World", TextRange(7)))
+        assertEquals(TextRange(6), s.selection)
+        assertEquals("hello \nWorld", s.toText())
     }
 
     @Test

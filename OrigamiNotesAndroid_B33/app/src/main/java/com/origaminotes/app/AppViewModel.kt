@@ -8,6 +8,7 @@ import com.origaminotes.core.data.AppSettings
 import com.origaminotes.core.data.NotesRepository
 import com.origaminotes.core.data.SettingsRepository
 import com.origaminotes.core.logic.NoteBlocks
+import com.origaminotes.core.logic.StoredHtmlRepair
 import com.origaminotes.core.model.Folder
 import com.origaminotes.core.model.Note
 import com.origaminotes.core.model.NoteType
@@ -35,11 +36,27 @@ class AppViewModel(
 
     init {
         // Left unflagged on failure, so it retries next launch.
-        viewModelScope.launchLogged("repair plain-text mirrors") { repairPlainTextMirrors() }
+        viewModelScope.launchLogged("repair stored notes") {
+            // Blocks first: the mirror repair reads them.
+            repairBlockHtml()
+            repairPlainTextMirrors()
+        }
     }
 
     fun markWhatsNewSeen(version: String) {
         appScope.launchLogged("mark what's new seen") { settingsRepository.markWhatsNewSeen(version) }
+    }
+
+    /** Rewrites block HTML stored entity-encoded (before B33) as UTF-8. Once; see StoredHtmlRepair. */
+    private suspend fun repairBlockHtml() {
+        if (settingsRepository.isBlockHtmlRepaired()) return
+        val repaired = withContext(Dispatchers.Default) {
+            notes.getNotes().mapNotNull { note ->
+                StoredHtmlRepair.repairBlocks(note.blocks)?.let { note.id to it }
+            }.toMap()
+        }
+        notes.rewriteBlocks(repaired)
+        settingsRepository.markBlockHtmlRepaired()
     }
 
     /**

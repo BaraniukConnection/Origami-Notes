@@ -29,10 +29,16 @@ internal object RichTextStateHtmlParser : RichTextStateParser<String> {
         val lineBreakParagraphIndexSet = mutableSetOf<Int>()
         val toKeepEmptyParagraphIndexSet = mutableSetOf<Int>()
         var currentRichSpan: RichSpan? = null
+        // The tokenizer reports an entity as its own text event, so `&gt; &quot;` arrives as
+        // three: a lone space between two entities is text, not whitespace between tags.
+        var lastEventWasText = false
 
         val handler = KsoupHtmlHandler
             .Builder()
             .onText {
+                val followsText = lastEventWasText
+                lastEventWasText = true
+
                 // In html text inside ul/ol tags is skipped
                 val lastOpenedTag = openedTags.lastOrNull()?.first
                 if (lastOpenedTag == "ul" || lastOpenedTag == "ol") return@onText
@@ -46,7 +52,13 @@ internal object RichTextStateHtmlParser : RichTextStateParser<String> {
                     )
                 )
 
-                if (addedText.isBlank()) return@onText
+                // Whitespace between block tags is layout and goes. A space left after trimming is
+                // text when it continues a text run (split at an entity) or sits inside a
+                // paragraph between two inline tags (`<b>bold</b> <i>italic</i>`).
+                if (addedText.isBlank()) {
+                    val isText = followsText || (lastOpenedTag != null && lastOpenedTag !in layoutHtmlElements)
+                    if (addedText.isEmpty() || !isText) return@onText
+                }
 
                 stringBuilder.append(addedText)
 
@@ -67,6 +79,7 @@ internal object RichTextStateHtmlParser : RichTextStateParser<String> {
                 }
             }
             .onOpenTag { name, attributes, _ ->
+                lastEventWasText = false
                 val lastOpenedTag = openedTags.lastOrNull()?.first
 
                 openedTags.add(name to attributes)
@@ -192,6 +205,7 @@ internal object RichTextStateHtmlParser : RichTextStateParser<String> {
                 }
             }
             .onCloseTag { name, _ ->
+                lastEventWasText = false
                 openedTags.removeLastOrNull()
 
                 val isCurrentRichParagraphBlank = richParagraphList.lastOrNull()?.isBlank() == true
@@ -357,7 +371,7 @@ internal object RichTextStateHtmlParser : RichTextStateParser<String> {
         }
 
         // Append text
-        stringBuilder.append(KsoupEntities.encodeHtml(richSpan.text))
+        stringBuilder.append(escapeHtmlText(richSpan.text))
 
         // Append children
         richSpan.children.fastForEach { child ->
@@ -379,6 +393,28 @@ internal object RichTextStateHtmlParser : RichTextStateParser<String> {
         }
 
         return stringBuilder.toString()
+    }
+
+    /**
+     * Escapes only what HTML needs escaped and keeps every other character as real UTF-8.
+     *
+     * Upstream ran the text through `KsoupEntities.encodeHtml`, which writes every non-ASCII
+     * letter as a named entity (`Резюме` → `&Rcy;&iecy;…`); the parser then drops the spaces
+     * between two entity runs, so non-Latin text lost its spaces on every save and load.
+     */
+    internal fun escapeHtmlText(text: String): String {
+        if (text.none { it == '&' || it == '<' || it == '>' || it == '"' }) return text
+        return buildString(text.length + 16) {
+            text.forEach { c ->
+                when (c) {
+                    '&' -> append("&amp;")
+                    '<' -> append("&lt;")
+                    '>' -> append("&gt;")
+                    '"' -> append("&quot;")
+                    else -> append(c)
+                }
+            }
+        }
     }
 
     /**
@@ -515,6 +551,9 @@ internal val htmlElementsSpanStyleDecodeMap = mapOf(
     H5SpanStyle to "h5",
     H6SpanStyle to "h6",
 )
+
+/** Elements whose direct whitespace children are layout, never text. */
+private val layoutHtmlElements = setOf("html", "head", "body", "div", "ul", "ol", "table", "tbody", "thead", "tr")
 
 internal const val CodeSpanTagName = "code"
 internal const val OldCodeSpanTagName = "code-span"

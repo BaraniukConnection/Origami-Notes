@@ -1138,16 +1138,34 @@ public class RichTextState internal constructor(
         if (newTextFieldValue.text != textFieldValue.text)
             lastTextChangeAt = SystemClock.uptimeMillis()
 
-        // A step on its own changes nothing else, so it is simply not taken.
-        if (stepsOverLineBreak && newTextFieldValue.text == textFieldValue.text) return
+        if (!stepsOverLineBreak) {
+            applyTextFieldValueChange(newTextFieldValue)
+            return
+        }
 
-        applyTextFieldValueChange(newTextFieldValue)
+        // The end of the line the caret was on, after this batch's edit.
+        val lineEnd = newTextFieldValue.selection.min - 1
 
         // Arrived together with an edit: let the edit through as the keyboard sent it, then put
-        // the caret back at the end of the line it was on.
-        if (stepsOverLineBreak) {
-            val caret = selection.min - 1
-            updateTextFieldValue(textFieldValue.copy(selection = TextRange(caret)))
+        // the caret back at the end of the line it was on. A step on its own changes nothing
+        // else, so the step itself is simply not taken.
+        if (newTextFieldValue.text != textFieldValue.text) {
+            applyTextFieldValueChange(newTextFieldValue)
+            updateTextFieldValue(textFieldValue.copy(selection = TextRange(lineEnd)))
+        }
+
+        // The keyboard stepped over the separator in place of typing the space that follows a
+        // committed word, so type that space here — otherwise the next word sticks to this one.
+        // The caret ends up after it, still on this line.
+        val text = textFieldValue.text
+        if (lineEnd > 0 && !text[lineEnd - 1].isWhitespace()) {
+            lastTextChangeAt = SystemClock.uptimeMillis()
+            applyTextFieldValueChange(
+                TextFieldValue(
+                    text = text.substring(0, lineEnd) + " " + text.substring(lineEnd),
+                    selection = TextRange(lineEnd + 1),
+                )
+            )
         }
     }
 

@@ -25,7 +25,6 @@ import com.mohamedrejeb.richeditor.model.rememberRichTextState
 import com.mohamedrejeb.richeditor.ui.material3.RichTextEditor
 import com.mohamedrejeb.richeditor.ui.material3.RichTextEditorDefaults
 import com.origaminotes.app.ui.common.rememberLinkColors
-import com.origaminotes.core.logic.HtmlEntities
 import com.origaminotes.core.logic.NoteBlocks
 import com.origaminotes.core.logic.UrlDetector
 import com.origaminotes.core.model.NoteBlock
@@ -50,9 +49,7 @@ class TextBlockStates {
     fun snapshot(blocks: List<NoteBlock>): List<NoteBlock> = blocks.map { block ->
         when (block) {
             is NoteBlock.Text -> block.copy(
-                // Decoded on the way out: entity-escaped text loses the spaces between words when
-                // read back. See HtmlEntities.
-                html = states[block.id]?.toHtml()?.let(HtmlEntities::decodeCharacters) ?: block.html
+                html = states[block.id]?.toHtml() ?: block.html
             )
             is NoteBlock.Task -> block
         }
@@ -61,9 +58,7 @@ class TextBlockStates {
     /**
      * The plain mirror, taken from the editors themselves.
      *
-     * Not from stripping `toHtml()`: that output entity-encodes every non-ASCII character
-     * (`Нотатка` becomes `&Ncy;&ocy;&tcy;...`), and no reasonable amount of regex un-escaping
-     * covers the full HTML5 named-entity set. `toText()` is the engine's own answer.
+     * Not from stripping `toHtml()`: `toText()` is the engine's own answer, lists and all.
      */
     fun plainText(blocks: List<NoteBlock>): String = blocks.joinToString("\n") { block ->
         when (block) {
@@ -96,9 +91,7 @@ fun TextBlockEditor(
     // setHtml only on first bind: re-running it on every recomposition would fight the user's
     // typing and reset the caret.
     LaunchedEffect(state) {
-        // Also on the way in: notes stored before the decode existed still hold entity
-        // runs, and feeding those to setHtml is what drops the spaces.
-        state.setHtml(HtmlEntities.decodeCharacters(block.html))
+        state.setHtml(block.html)
         // Note links read as accent pills, not as underlined web links.
         state.config.linkTextDecoration = TextDecoration.None
         states.register(block.id, state)

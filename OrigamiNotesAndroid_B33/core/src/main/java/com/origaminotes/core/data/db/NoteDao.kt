@@ -54,6 +54,9 @@ interface NoteDao {
     @Query("UPDATE notes SET content = :content WHERE id = :id")
     suspend fun setContent(id: Long, content: String)
 
+    @Query("UPDATE notes SET blocks = :blocks WHERE id = :id")
+    suspend fun setBlocks(id: Long, blocks: String)
+
     @Query("UPDATE notes SET isPinned = :pinned, pinOrder = :pinOrder, modifiedAt = :now WHERE id = :id")
     suspend fun setPinned(id: Long, pinned: Boolean, pinOrder: Long, now: Long)
 

@@ -86,6 +86,10 @@ class SettingsRepository(
     suspend fun isPlainMirrorRepaired(): Boolean = dataStore.data.first()[PLAIN_MIRROR_REPAIRED] == true
     suspend fun markPlainMirrorRepaired() = set(PLAIN_MIRROR_REPAIRED, true)
 
+    /** One-off rewrite of entity-encoded block HTML to UTF-8; see `StoredHtmlRepair`. */
+    suspend fun isBlockHtmlRepaired(): Boolean = dataStore.data.first()[BLOCK_HTML_REPAIRED] == true
+    suspend fun markBlockHtmlRepaired() = set(BLOCK_HTML_REPAIRED, true)
+
     private suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         dataStore.edit { it[key] = value }
     }
@@ -113,5 +117,6 @@ class SettingsRepository(
         val LIST_PREVIEW_ITEMS = intPreferencesKey("list_preview_items")
         val WHATS_NEW_SEEN = stringPreferencesKey("whats_new_seen_version")
         val PLAIN_MIRROR_REPAIRED = booleanPreferencesKey("plain_mirror_repaired_v2")
+        val BLOCK_HTML_REPAIRED = booleanPreferencesKey("block_html_utf8_repaired_v1")
     }
 }
