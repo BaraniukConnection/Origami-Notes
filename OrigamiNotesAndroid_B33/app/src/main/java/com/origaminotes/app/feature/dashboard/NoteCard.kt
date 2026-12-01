@@ -1,6 +1,7 @@
 package com.origaminotes.app.feature.dashboard
 
 import com.origaminotes.app.feature.editor.tasks.MiniTaskBoard
+import com.origaminotes.app.feature.canvas.CanvasPreview
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -158,7 +159,9 @@ private fun NotePreview(
     size: PinSize? = null
 ) {
     val type = NoteType.of(note)
-    if (type.holdsTasks) {
+    if (type.holdsCanvas) {
+        CanvasPreview(note, room)
+    } else if (type.holdsTasks) {
         val layout = type.taskLayout ?: TaskLayout.CHECKLIST
         val placement = if (layout == TaskLayout.CHECKLIST) listPlacement else taskPlacement
         // Recomputed per composition rather than kept in state: the card only needs to be right

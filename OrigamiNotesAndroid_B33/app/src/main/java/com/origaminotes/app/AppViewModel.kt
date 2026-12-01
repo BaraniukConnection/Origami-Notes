@@ -74,6 +74,8 @@ class AppViewModel(
                 notes.getNotes().forEach { note ->
                     // Pre-block notes have nothing to project from.
                     val stored = note.blocks ?: return@forEach
+                    // A canvas body is not blocks; its mirror is written by its own editor.
+                    if (NoteType.of(note).holdsCanvas) return@forEach
                     val plain = if (NoteType.of(note).holdsTasks) {
                         // v2: task mirrors were written with the 9:00 every task is born
                         // with, which then read as a real time in search and snippets.

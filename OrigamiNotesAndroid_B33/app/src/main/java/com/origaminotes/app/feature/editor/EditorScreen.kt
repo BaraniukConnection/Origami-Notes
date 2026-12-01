@@ -57,19 +57,44 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mohamedrejeb.richeditor.model.RichTextState
+import androidx.compose.foundation.background
+import com.origaminotes.app.feature.board.BoardEditor
+import com.origaminotes.app.feature.draw.DrawingEditor
 import com.origaminotes.app.feature.editor.tasks.TaskCardLinks
+import com.origaminotes.core.model.NoteBody
 import com.origaminotes.app.feature.editor.tasks.TaskNoteBody
 import com.origaminotes.app.ui.common.SelectNoteDialog
 import com.origaminotes.app.ui.theme.OrigamiAccents
 import com.origaminotes.core.model.NoteBlock
 import com.origaminotes.core.model.TaskLayout
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The note editor. A text or task note gets the writing screen; a Draw or Whiteboard note its own
+ * canvas. Which one is only known once an existing note is read — until then, an empty page.
+ */
 @Composable
 fun EditorScreen(
     viewModel: EditorViewModel,
     onNavigateBack: () -> Unit,
     /** Following a link to another note. */
+    onOpenNote: (Long) -> Unit
+) {
+    LaunchedEffect(viewModel) { viewModel.open() }
+    DisposableEffect(viewModel) { onDispose { viewModel.close() } }
+
+    when {
+        !viewModel.typeKnown -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+        viewModel.noteType.body == NoteBody.DRAWING -> DrawingEditor(viewModel, onNavigateBack)
+        viewModel.noteType.body == NoteBody.BOARD -> BoardEditor(viewModel, onNavigateBack, onOpenNote)
+        else -> WritingEditor(viewModel, onNavigateBack, onOpenNote)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WritingEditor(
+    viewModel: EditorViewModel,
+    onNavigateBack: () -> Unit,
     onOpenNote: (Long) -> Unit
 ) {
     val settings by viewModel.settings.collectAsState()
@@ -83,9 +108,6 @@ fun EditorScreen(
     var showNotePicker by remember { mutableStateOf(false) }
     var showWebLinkDialog by remember { mutableStateOf(false) }
     var pendingLinkUrl by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(viewModel) { viewModel.open() }
-    DisposableEffect(viewModel) { onDispose { viewModel.close() } }
 
     fun saveNote() {
         val current = textStates.snapshot(viewModel.blocks)

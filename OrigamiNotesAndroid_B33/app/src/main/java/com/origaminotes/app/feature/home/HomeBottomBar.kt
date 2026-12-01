@@ -152,7 +152,7 @@ internal fun IslandBottomBar(
 }
 
 /**
- * While a session is open — Assign Mode, arranging pinned notes — the island's pieces swap for
+ * While the pinned notes are being arranged, the island's pieces swap for
  * Cancel (`danger`) and Accept (`primary`): solid pills, the same place, the same 85% size.
  */
 @Composable

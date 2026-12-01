@@ -8,7 +8,14 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.text.HtmlCompat
+import android.graphics.Bitmap
 import androidx.glance.GlanceId
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.layout.ContentScale
+import com.origaminotes.app.feature.board.BoardRenderer
+import com.origaminotes.app.feature.canvas.canvasPicture
+import com.origaminotes.app.ui.theme.LightOxygenColors
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
@@ -67,6 +74,8 @@ class OneNoteWidget : GlanceAppWidget() {
         // The same setting the editor obeys.
         val placement = type?.let { containerOf(context).settings.current().completedPlacementFor(it) }
             ?: CompletedPlacement.DEFAULT
+        // A drawing or a whiteboard is shown as its picture, in the light palette the widget sits on.
+        val picture = note?.takeIf { type?.holdsCanvas == true }?.let { canvasPicture(it, 600, WidgetBoardPalette) }
 
         provideContent {
             GlanceTheme(colors = OxygenWidgetColors) {
@@ -77,7 +86,7 @@ class OneNoteWidget : GlanceAppWidget() {
                     hasTarget = note != null,
                     emptyHint = "Tap to choose a note"
                 ) {
-                    NoteBody(note!!, type!!, blocks, placement)
+                    NoteBody(note!!, type!!, blocks, placement, picture)
                 }
             }
         }
@@ -94,11 +103,20 @@ private fun NoteBody(
     note: Note,
     type: NoteType,
     blocks: List<NoteBlock>,
-    placement: CompletedPlacement
+    placement: CompletedPlacement,
+    picture: Bitmap?
 ) {
     val open = actionStartActivity(openAppIntent(LocalContext.current, note.id))
 
-    if (type.holdsTasks) {
+    if (type.holdsCanvas) {
+        if (picture == null) Hint("(Empty)")
+        else Image(
+            provider = ImageProvider(picture),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = GlanceModifier.fillMaxSize().cornerRadius(12.dp).clickable(open)
+        )
+    } else if (type.holdsTasks) {
         val tasks = blocks.filterIsInstance<NoteBlock.Task>().sortedBy { it.order }
         TaskBody(tasks, type.taskLayout ?: TaskLayout.CHECKLIST, placement, open)
     } else if (blocks.isEmpty()) {
@@ -289,4 +307,11 @@ private fun TaskLine(task: NoteBlock.Task, showTime: Boolean, open: Action, ghos
             maxLines = 1
         )
     }
+}
+
+private val WidgetBoardPalette = LightOxygenColors.let { c ->
+    BoardRenderer.Palette(
+        ink = c.ink.toArgb(), muted = c.inkMuted.toArgb(), line = c.line.toArgb(),
+        fill = c.accentSoft.toArgb(), accent = c.accentInk.toArgb(), card = c.surfaceVariant.toArgb()
+    )
 }

@@ -58,7 +58,6 @@ fun HomeScreen(
     var tab by remember { mutableStateOf(HomeTab.DASHBOARD) }
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var showTypeBubbles by remember { mutableStateOf(false) }
-    val assign = remember { AssignSession() }
     val arrange = remember { ArrangeSession() }
     val overlays = remember { HomeOverlayState() }
     // The island slides away while the content scrolls toward its end and returns on the first
@@ -72,7 +71,7 @@ fun HomeScreen(
             }
         }
     }
-    val sessionOpen = assign.isActive || arrange.isActive
+    val sessionOpen = arrange.isActive
     LaunchedEffect(tab, sessionOpen, showTypeBubbles) { islandHidden = false }
     val islandDrop by animateDpAsState(
         if (islandHidden && !sessionOpen && !showTypeBubbles) IslandLift + IslandHeight + 16.dp else 0.dp,
@@ -114,7 +113,7 @@ fun HomeScreen(
                     isSearchActive = uiState.isSearchActive,
                     onSearchToggle = {
                         // Results are shown on the Dashboard, so opening the search goes there.
-                        if (!uiState.isSearchActive && !assign.isActive) tab = HomeTab.DASHBOARD
+                        if (!uiState.isSearchActive) tab = HomeTab.DASHBOARD
                         viewModel.toggleSearch()
                     },
                     onSearchQueryChanged = viewModel::onSearchQueryChanged,
@@ -137,7 +136,6 @@ fun HomeScreen(
                     HomeTab.DASHBOARD -> DashboardTab(viewModel, arrange, overlays, onNoteClick, scrollToTop)
                     HomeTab.BRANCHES -> BranchesTab(
                         viewModel = viewModel,
-                        assign = assign,
                         overlays = overlays,
                         onNoteClick = onNoteClick,
                         onOpenFolder = { folder ->
@@ -174,17 +172,6 @@ fun HomeScreen(
                         arrange.end()
                     },
                     onCancel = arrange::end
-                )
-                assign.isActive -> AcceptCancelBar(
-                    onAccept = {
-                        viewModel.saveAssignModeResult(
-                            assign.folders,
-                            assign.sortOrdersToSave(),
-                            assign.noteAssignments.toMap()
-                        )
-                        assign.end()
-                    },
-                    onCancel = assign::end
                 )
                 else -> IslandBottomBar(
                     tab = tab,
@@ -276,7 +263,6 @@ private fun DashboardTab(
 @Composable
 private fun BranchesTab(
     viewModel: HomeViewModel,
-    assign: AssignSession,
     overlays: HomeOverlayState,
     onNoteClick: (Long) -> Unit,
     onOpenFolder: (Folder) -> Unit
@@ -285,10 +271,8 @@ private fun BranchesTab(
     val allNotes by viewModel.allNotes.collectAsState()
 
     BranchesPane(
-        folders = if (assign.isActive) assign.folders else allFolders,
+        folders = allFolders,
         notes = allNotes,
-        isAssignMode = assign.isActive,
-        onEnterAssignMode = { assign.start(allFolders) },
         onFolderClick = onOpenFolder,
         onNoteClick = onNoteClick,
         onContextFolder = { folder, anchor, bounds ->
@@ -297,12 +281,7 @@ private fun BranchesTab(
         onContextNote = { note, anchor, bounds ->
             overlays.openContextMenu(ContextTarget.TreeNote(note, anchor, bounds))
         },
-        noteAssignments = assign.noteAssignments,
-        onFoldersChange = { assign.folders = it },
-        onNoteAssign = { noteId, folderId -> assign.noteAssignments[noteId] = folderId },
-        onNoteSortOrdersChange = { assign.noteSortOrders.putAll(it) },
-        onMoveFolder = viewModel::moveFolder,
-        onMoveNote = { note, folderId -> viewModel.moveNote(note.id, folderId) },
+        onArrange = viewModel::arrangeTree,
         onDragStarted = overlays::closeContextMenu
     )
 }

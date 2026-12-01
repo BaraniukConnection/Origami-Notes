@@ -14,7 +14,7 @@ class NoteTypeTest {
     }
 
     @Test fun `unknown and missing fall back to the default`() {
-        assertEquals(NoteType.DEFAULT, NoteType.fromName("WHITEBOARD"))
+        assertEquals(NoteType.DEFAULT, NoteType.fromName("SPREADSHEET"))
         assertEquals(NoteType.DEFAULT, NoteType.fromName(null))
     }
 
@@ -45,7 +45,10 @@ class NoteTypeTest {
 
     @Test fun `the legacy time table is not offered when creating`() {
         assertTrue(NoteType.TASK_LIST !in NoteType.offered)
-        assertEquals(listOf(NoteType.TEXT, NoteType.TASK, NoteType.LIST), NoteType.offered)
+        assertEquals(
+            listOf(NoteType.TEXT, NoteType.TASK, NoteType.LIST, NoteType.DRAW, NoteType.WHITEBOARD),
+            NoteType.offered
+        )
     }
 
     @Test fun `notes saved as PANELS still open as Task`() {

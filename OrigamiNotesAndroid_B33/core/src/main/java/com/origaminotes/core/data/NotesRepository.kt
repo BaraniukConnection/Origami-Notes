@@ -8,7 +8,7 @@ import com.origaminotes.core.logic.BackupCodec
 import com.origaminotes.core.logic.FolderTree
 import com.origaminotes.core.logic.NoteBlocks
 import com.origaminotes.core.logic.StoredHtmlRepair
-import com.origaminotes.core.logic.TreeMove
+import com.origaminotes.core.logic.TreeArrange
 import com.origaminotes.core.model.Folder
 import com.origaminotes.core.model.Note
 import com.origaminotes.core.model.NoteBlock
@@ -156,39 +156,24 @@ class NotesRepository(
     }
 
     /**
-     * Moves a folder, with everything in it, into [parentId] (`null` = the top level), at the end
-     * of its new siblings — a tree drag outside Assign Mode. Refused (and nothing written) when it
-     * would put the folder inside itself; see [TreeMove].
+     * Puts one row of the Branches tree in a new place — next to another row or inside a folder —
+     * in one transaction, rewriting only the rows whose folder or order changed ([TreeArrange]).
+     * Arranging is layout, not editing: modifiedAt is left alone.
      */
-    suspend fun moveFolder(id: Long, parentId: Long?) {
+    suspend fun arrangeTree(key: TreeArrange.Key, spot: TreeArrange.Spot) {
+        var changed = false
         db.withTransaction {
-            val folders = folderDao.getAll()
-            TreeMove.changed(folders, TreeMove.moveFolder(id, parentId, folders)).forEach { folderDao.update(it) }
+            val change = TreeArrange.arrange(key, spot, folderDao.getAll(), noteDao.getAll())
+            change.folders.forEach { folderDao.update(it) }
+            change.notes.forEach { (id, place) -> noteDao.setPlace(id, place.first, place.second) }
+            changed = !change.isEmpty
         }
-        onDataChanged()
+        if (changed) onDataChanged()
     }
 
     /** Sub-folders go with it; its notes fall back to Home (the foreign keys say so). */
     suspend fun deleteFolder(folder: Folder) {
         folderDao.delete(folder)
-        onDataChanged()
-    }
-
-    /**
-     * Saves a whole Assign Mode session in one transaction — Room emits one update, no
-     * intermediate states.
-     */
-    suspend fun saveAssignModeResult(
-        folders: List<Folder>,
-        noteSortOrders: Map<Long, Long>,   // noteId → position among the root items
-        noteAssignments: Map<Long, Long?>  // noteId → new folderId (null = Home)
-    ) {
-        db.withTransaction {
-            folders.forEach { folderDao.update(it) }
-            noteSortOrders.forEach { (noteId, sortOrder) -> noteDao.setSortOrder(noteId, sortOrder) }
-            val now = System.currentTimeMillis()
-            noteAssignments.forEach { (noteId, folderId) -> noteDao.setFolder(noteId, folderId, now) }
-        }
         onDataChanged()
     }
 

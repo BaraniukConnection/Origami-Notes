@@ -1,150 +1,174 @@
 package com.origaminotes.app.feature.branches
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.VerticalAlignTop
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.graphics.vector.ImageVector
-import com.origaminotes.app.ui.common.Elevation
-import com.origaminotes.app.ui.common.Fill
-import com.origaminotes.app.ui.common.pane
-import com.origaminotes.app.ui.theme.OrigamiMotion
-import com.origaminotes.core.logic.TreeMove
-import kotlin.math.roundToInt
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.origaminotes.app.ui.common.Elevation
+import com.origaminotes.app.ui.common.Fill
+import com.origaminotes.app.ui.common.dashedOutline
 import com.origaminotes.app.ui.common.icon
+import com.origaminotes.app.ui.common.pane
 import com.origaminotes.app.ui.common.rectInRoot
 import com.origaminotes.app.ui.theme.BottomBarInset
 import com.origaminotes.app.ui.theme.OrigamiAccents
+import com.origaminotes.app.ui.theme.OrigamiMotion
 import com.origaminotes.app.ui.theme.OxygenType
+import com.origaminotes.core.logic.TreeArrange
+import com.origaminotes.core.logic.TreeArrange.Key
+import com.origaminotes.core.logic.TreeArrange.Spot
 import com.origaminotes.core.model.Folder
 import com.origaminotes.core.model.Note
 import com.origaminotes.core.model.NoteType
+import kotlin.math.roundToInt
 
-private sealed class RootTreeItem {
-    data class FolderRoot(val folder: Folder) : RootTreeItem()
-    data class NoteRoot(val note: Note) : RootTreeItem()
-    val sortKey: Long get() = when (this) {
-        is FolderRoot -> folder.sortOrder.toLong()
-        is NoteRoot -> note.sortOrder
-    }
-}
+/** How far a level of the tree is indented: the guide's 28dp plus its 8dp gap. */
+private val LevelIndent = 36.dp
 
-/** What a tree drag can land on: a folder, or the top level. */
-private sealed interface TreeDrop {
-    data object Top : TreeDrop
-    data class Into(val folderId: Long) : TreeDrop
-}
+/** How far the Top level strip rises over the pane title (its line and the gap under it). */
+private val TitleClearance = 36.dp
+
+/** A row on screen, as the drag measures it. */
+private class RowGeometry(
+    /** In the tree's content space (root position + scroll), so scrolling does not move it. */
+    val rect: Rect,
+    val isFolder: Boolean,
+    /** An open folder: its lower edge leads into it, not past it. */
+    val open: Boolean
+)
 
 /**
- * A row dragged to a new folder outside Assign Mode: what is held, where the finger is, and what
- * it would land on. The rules of what may land where are [TreeMove]'s; this only tracks the drag.
+ * A row being dragged across the tree: what is held, where the finger is, where it would land.
+ *
+ * The rows' positions are frozen while a drag runs. The landing slot opens real space and pushes
+ * rows down; if the targets moved with them, the slot would chase the finger.
  */
 @Stable
 private class TreeDragState {
-    var folder by mutableStateOf<Folder?>(null)
-    var note by mutableStateOf<Note?>(null)
+    var held by mutableStateOf<Key?>(null)
+    var label by mutableStateOf("")
+    var icon by mutableStateOf<ImageVector>(Icons.Default.Folder)
     var finger by mutableStateOf(Offset.Zero)
-    var target by mutableStateOf<TreeDrop?>(null)
+    var spot by mutableStateOf<Spot?>(null)
 
-    /** Folder rows on screen, in root coordinates; and the "Top level" strip while it shows. */
-    val folderRows = mutableMapOf<Long, Rect>()
+    val rows = mutableMapOf<Key, RowGeometry>()
     var topZone = Rect.Zero
 
-    val active: Boolean get() = folder != null || note != null
-    val label: String get() = folder?.name ?: note?.title?.ifBlank { "(Untitled)" }.orEmpty()
+    val active: Boolean get() = held != null
 
-    fun start(folder: Folder?, note: Note?, at: Offset) {
-        this.folder = folder
-        this.note = note
+    fun start(key: Key, label: String, icon: ImageVector, at: Offset) {
+        held = key
+        this.label = label
+        this.icon = icon
         finger = at
-        target = null
+        spot = null
     }
 
-    fun retarget(folders: List<Folder>) {
-        fun allowed(targetId: Long?): Boolean = folder?.let { TreeMove.canMoveFolder(it.id, targetId, folders) }
-            ?: note?.let { TreeMove.canMoveNote(it.folderId, targetId, folders) } ?: false
-        target = when {
-            topZone.contains(finger) -> TreeDrop.Top.takeIf { allowed(null) }
-            else -> folderRows.entries.firstOrNull { it.value.contains(finger) }?.key
-                ?.takeIf { allowed(it) }?.let { TreeDrop.Into(it) }
+    /** Which spot the finger is over, if the rules allow it ([TreeArrange]). */
+    fun retarget(scroll: Int, folders: List<Folder>, notes: List<Note>) {
+        val key = held ?: return
+        val y = finger.y + scroll
+        val candidate: Spot? = when {
+            topZone.contains(finger) ->
+                TreeArrange.siblings(null, folders, notes).firstOrNull()?.let { Spot.Before(it) } ?: Spot.Into(null)
+            else -> {
+                val hit = rows.entries.firstOrNull { y >= it.value.rect.top && y < it.value.rect.bottom }
+                when {
+                    hit == null -> if (rows.values.none { it.rect.bottom > y }) Spot.Into(null) else null
+                    else -> {
+                        val g = hit.value
+                        val f = (y - g.rect.top) / g.rect.height
+                        when {
+                            g.isFolder && f < 0.25f -> Spot.Before(hit.key)
+                            g.isFolder && f > 0.75f && !g.open -> Spot.After(hit.key)
+                            g.isFolder -> Spot.Into((hit.key as Key.F).id)
+                            f < 0.5f -> Spot.Before(hit.key)
+                            else -> Spot.After(hit.key)
+                        }
+                    }
+                }
+            }
         }
+        spot = candidate?.takeIf { TreeArrange.canDrop(key, it, folders, notes) }
     }
 
     fun end() {
-        folder = null
-        note = null
-        target = null
+        held = null
+        spot = null
     }
 }
 
 /**
  * The Branches tree: every folder with its sub-folders and notes, and the notes that are in no
- * folder, in the order arranged in Assign Mode. Tap a folder to open it on the Dashboard, tap its
- * chevron to unfold it here.
+ * folder. Tap a folder to open it on the Dashboard, tap its chevron to unfold it here.
  *
- * Long-press a row for its radial menu; keep holding and move, and the row comes off the tree:
- * drop it on a folder to move it inside, or on "Top level". The move is saved at once — no Assign
- * Mode, no Accept. Near the top or bottom edge the tree scrolls.
+ * Long-press a row for its radial menu; keep holding and move, and the row comes off the tree. A
+ * dashed slot shows where it will land — above a row, below it, or inside a folder (the middle of
+ * the folder's row) — and the rows part to make room. Let go and it is saved. Near the top or
+ * bottom edge the tree scrolls.
  */
 @Composable
 internal fun FolderTreeView(
@@ -154,38 +178,35 @@ internal fun FolderTreeView(
     onNoteClick: (Long) -> Unit,
     onLongPress: (folder: Folder, anchor: Offset, bounds: Rect) -> Unit,
     onNoteLongPress: (note: Note, anchor: Offset, bounds: Rect) -> Unit,
-    onMoveFolder: (folder: Folder, parentId: Long?) -> Unit,
-    onMoveNote: (note: Note, folderId: Long?) -> Unit,
+    onArrange: (key: Key, spot: Spot) -> Unit,
     /** A long press turned into a drag: whatever the long press opened should close. */
     onDragStarted: () -> Unit
 ) {
-    val rootItems = remember(folders, notes) {
-        // Folders and root notes share one order (see Assign Mode); folders first on a tie.
-        (folders.filter { it.parentId == null }.map { RootTreeItem.FolderRoot(it) } +
-            notes.filter { it.folderId == null }.map { RootTreeItem.NoteRoot(it) })
-            .sortedBy { it.sortKey }
-    }
+    val rootKeys = remember(folders, notes) { TreeArrange.siblings(null, folders, notes) }
     val drag = remember { TreeDragState() }
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     val currentFolders by rememberUpdatedState(folders)
+    val currentNotes by rememberUpdatedState(notes)
     var viewport by remember { mutableStateOf(Rect.Zero) }
     var origin by remember { mutableStateOf(Offset.Zero) }
 
-    val callbacks = TreeDragCallbacks(
+    val ctx = TreeContext(
         drag = drag,
-        folders = { currentFolders },
+        scroll = scroll,
+        folders = folders,
+        notes = notes,
+        onFolderClick = onFolderClick,
+        onNoteClick = onNoteClick,
+        onLongPress = onLongPress,
+        onNoteLongPress = onNoteLongPress,
         onStarted = onDragStarted,
+        retarget = { drag.retarget(scroll.value, currentFolders, currentNotes) },
         onDrop = {
-            when (val target = drag.target) {
-                null -> Unit
-                else -> {
-                    val parentId = (target as? TreeDrop.Into)?.folderId
-                    drag.folder?.let { onMoveFolder(it, parentId) }
-                    drag.note?.let { onMoveNote(it, parentId) }
-                }
-            }
+            val key = drag.held
+            val spot = drag.spot
             drag.end()
+            if (key != null && spot != null) onArrange(key, spot)
         }
     )
 
@@ -203,7 +224,7 @@ internal fun FolderTreeView(
                 y > bottom - edge -> ((y - (bottom - edge)) / edge).coerceIn(0f, 1f) * step
                 else -> 0f
             }
-            if (speed != 0f && scroll.scrollBy(speed) != 0f) drag.retarget(currentFolders)
+            if (speed != 0f && scroll.scrollBy(speed) != 0f) ctx.retarget()
             withFrameNanos { }
         }
     }
@@ -221,7 +242,7 @@ internal fun FolderTreeView(
                 .fillMaxWidth()
                 .verticalScroll(scroll)
         ) {
-            if (rootItems.isEmpty()) {
+            if (rootKeys.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -236,26 +257,8 @@ internal fun FolderTreeView(
                     )
                 }
             } else {
-                rootItems.forEach { item ->
-                    when (item) {
-                        is RootTreeItem.FolderRoot -> FolderTreeItem(
-                            folder = item.folder,
-                            allFolders = folders,
-                            allNotes = notes,
-                            onFolderClick = onFolderClick,
-                            onNoteClick = onNoteClick,
-                            onLongPress = onLongPress,
-                            onNoteLongPress = onNoteLongPress,
-                            callbacks = callbacks
-                        )
-                        is RootTreeItem.NoteRoot -> NoteTreeItem(
-                            note = item.note,
-                            onClick = { onNoteClick(item.note.id) },
-                            onLongPress = onNoteLongPress,
-                            callbacks = callbacks
-                        )
-                    }
-                }
+                rootKeys.forEach { key -> TreeRow(key, ctx) }
+                LandingSlot(drag.spot == Spot.Into(null), drag, depth = 0)
                 // Keeps the last folder/note reachable above the floating island bar.
                 Spacer(Modifier.height(BottomBarInset))
             }
@@ -263,14 +266,17 @@ internal fun FolderTreeView(
 
         if (drag.active) {
             TopLevelZone(
-                highlighted = drag.target == TreeDrop.Top,
+                highlighted = drag.topZone.contains(drag.finger) && drag.spot != null,
+                // Over the pane's title, not the first row: it may only cover that row's top
+                // quarter, which means "before it" anyway — the rest is the row's own to drop into.
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .offset(y = -TitleClearance)
                     .onGloballyPositioned { drag.topZone = it.rectInRoot() }
             )
             // The held row follows the finger: a small solid chip, lifted to `elev-2`.
             DragChip(
-                icon = if (drag.folder != null) Icons.Default.Folder else drag.note?.let { NoteType.of(it).icon } ?: Icons.Default.Folder,
+                icon = drag.icon,
                 label = drag.label,
                 modifier = Modifier.offset {
                     IntOffset(
@@ -285,31 +291,54 @@ internal fun FolderTreeView(
     }
 }
 
-/** What a row needs to start, follow and finish a drag. */
-private class TreeDragCallbacks(
+/** What every row needs from the tree. */
+private class TreeContext(
     val drag: TreeDragState,
-    val folders: () -> List<Folder>,
+    val scroll: ScrollState,
+    val folders: List<Folder>,
+    val notes: List<Note>,
+    val onFolderClick: (Folder) -> Unit,
+    val onNoteClick: (Long) -> Unit,
+    val onLongPress: (folder: Folder, anchor: Offset, bounds: Rect) -> Unit,
+    val onNoteLongPress: (note: Note, anchor: Offset, bounds: Rect) -> Unit,
     val onStarted: () -> Unit,
+    val retarget: () -> Unit,
     val onDrop: () -> Unit
 )
 
 /**
- * Long press → [onLongPress] (the radial menu, as before). Keep holding and move past the touch
- * slop → the menu closes and the row is dragged; let go over a target to move it there.
+ * One row with the landing slots that can open above and below it. Rows inside a folder already
+ * sit in its indented column, so their slots need no indent of their own.
  */
 @Composable
-private fun Modifier.dragToMove(
-    callbacks: TreeDragCallbacks,
-    folder: Folder?,
-    note: Note?,
+private fun TreeRow(key: Key, ctx: TreeContext) {
+    val drag = ctx.drag
+    LandingSlot(drag.spot == Spot.Before(key), drag, depth = 0)
+    when (key) {
+        is Key.F -> ctx.folders.firstOrNull { it.id == key.id }?.let { FolderTreeItem(it, ctx) }
+        is Key.N -> ctx.notes.firstOrNull { it.id == key.id }?.let { NoteTreeItem(it, ctx) }
+    }
+    LandingSlot(drag.spot == Spot.After(key), drag, depth = 0)
+}
+
+/**
+ * Long press → [onLongPress] (the radial menu). Keep holding and move past the touch slop → the
+ * menu closes and the row is dragged; let go over a slot to put it there.
+ */
+@Composable
+private fun Modifier.dragToArrange(
+    ctx: TreeContext,
+    key: Key,
+    label: String,
+    icon: ImageVector,
     bounds: () -> Rect,
     onLongPress: () -> Unit
 ): Modifier {
     val haptics = LocalHapticFeedback.current
-    val currentFolder by rememberUpdatedState(folder)
-    val currentNote by rememberUpdatedState(note)
+    val currentLabel by rememberUpdatedState(label)
     val currentLongPress by rememberUpdatedState(onLongPress)
-    return pointerInput(callbacks) {
+    val currentCtx by rememberUpdatedState(ctx)
+    return pointerInput(key) {
         val slop = viewConfiguration.touchSlop
         var start = Offset.Zero
         var travel = Offset.Zero
@@ -325,24 +354,77 @@ private fun Modifier.dragToMove(
             onDrag = { change, amount ->
                 change.consume()
                 travel += amount
-                val d = callbacks.drag
+                val c = currentCtx
                 if (!dragging && travel.getDistance() > slop) {
                     dragging = true
-                    callbacks.onStarted()
-                    d.start(currentFolder, currentNote, start + travel)
+                    c.onStarted()
+                    c.drag.start(key, currentLabel, icon, start + travel)
                 }
                 if (dragging) {
-                    d.finger = start + travel
-                    d.retarget(callbacks.folders())
+                    val before = c.drag.spot
+                    c.drag.finger = start + travel
+                    c.retarget()
+                    if (c.drag.spot != before && c.drag.spot != null) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
                 }
             },
-            onDragEnd = { if (dragging) callbacks.onDrop() },
-            onDragCancel = { if (dragging) callbacks.drag.end() }
+            onDragEnd = { if (dragging) currentCtx.onDrop() },
+            onDragCancel = { if (dragging) currentCtx.drag.end() }
         )
     }
 }
 
-/** The strip a row is dropped on to leave its folder for the top level. */
+/** Registers a row's place for the drag — frozen while a drag is running. */
+@Composable
+private fun Modifier.measuredRow(ctx: TreeContext, key: Key, isFolder: Boolean, open: Boolean, onBounds: (Rect) -> Unit): Modifier {
+    val drag = ctx.drag
+    DisposableEffect(key) { onDispose { drag.rows.remove(key) } }
+    return onGloballyPositioned {
+        val rect = it.rectInRoot()
+        onBounds(rect)
+        if (!drag.active) drag.rows[key] = RowGeometry(rect.translate(0f, ctx.scroll.value.toFloat()), isFolder, open)
+    }
+}
+
+/**
+ * Where the held row would land, drawn there: a faint copy in a dashed slot, indented to its level.
+ * It takes real space, so the rows around it part. On release it goes at once — the row is there.
+ */
+@Composable
+private fun LandingSlot(visible: Boolean, drag: TreeDragState, depth: Int) {
+    val accent = OrigamiAccents.ink
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(OrigamiMotion.spatial()) + fadeIn(OrigamiMotion.effects()),
+        exit = if (drag.active) shrinkVertically(OrigamiMotion.spatial()) + fadeOut(OrigamiMotion.effectsFast())
+        else ExitTransition.None
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = indentOf(depth) + 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)
+                .background(OrigamiAccents.colors.accentSoft.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                .dashedOutline(accent, 1.5.dp, 12.dp, dash = 10f, gap = 6f)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(drag.icon, null, tint = accent.copy(alpha = 0.7f), modifier = Modifier.size(24.dp))
+            Text(
+                drag.label,
+                color = OrigamiAccents.colors.ink.copy(alpha = 0.55f),
+                style = OxygenType.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+private fun indentOf(depth: Int): Dp = LevelIndent * depth
+
+/** The strip a row is dropped on to go first in the top level. */
 @Composable
 private fun TopLevelZone(highlighted: Boolean, modifier: Modifier = Modifier) {
     val c = OrigamiAccents.colors
@@ -353,7 +435,7 @@ private fun TopLevelZone(highlighted: Boolean, modifier: Modifier = Modifier) {
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .pane(if (highlighted) c.accentSoft else Fill.surface, shape)
             .border(1.5.dp, if (highlighted) c.accentInk else c.line, shape)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Icons.Default.VerticalAlignTop, contentDescription = null, tint = c.accentInk, modifier = Modifier.size(22.dp))
@@ -377,7 +459,7 @@ private fun DragChip(icon: ImageVector, label: String, modifier: Modifier = Modi
     }
 }
 
-/** A folder row that a held row would land in: `accent-soft` with an `accent-ink` outline. */
+/** A folder row the held row would go into: `accent-soft` with an `accent-ink` outline. */
 @Composable
 private fun Modifier.dropHighlight(on: Boolean): Modifier {
     if (!on) return this
@@ -388,23 +470,11 @@ private fun Modifier.dropHighlight(on: Boolean): Modifier {
 /** A folder row and, unfolded, everything in it — sub-folders first, then its notes. Recursive. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FolderTreeItem(
-    folder: Folder,
-    allFolders: List<Folder>,
-    allNotes: List<Note>,
-    onFolderClick: (Folder) -> Unit,
-    onNoteClick: (Long) -> Unit,
-    onLongPress: (folder: Folder, anchor: Offset, bounds: Rect) -> Unit,
-    onNoteLongPress: (note: Note, anchor: Offset, bounds: Rect) -> Unit,
-    callbacks: TreeDragCallbacks
-) {
-    val children = remember(allFolders, folder.id) {
-        allFolders.filter { it.parentId == folder.id }.sortedBy { it.sortOrder }
-    }
-    val folderNotes = remember(allNotes, folder.id) {
-        allNotes.filter { it.folderId == folder.id }
-    }
-    val hasContent = children.isNotEmpty() || folderNotes.isNotEmpty()
+private fun FolderTreeItem(folder: Folder, ctx: TreeContext) {
+    val children = remember(ctx.folders, ctx.notes, folder.id) { TreeArrange.siblings(folder.id, ctx.folders, ctx.notes) }
+    val hasContent = children.isNotEmpty()
+    val drag = ctx.drag
+    val key = Key.F(folder.id)
 
     var expanded by remember { mutableStateOf(false) }
     val chevronAngle by animateFloatAsState(
@@ -412,24 +482,22 @@ private fun FolderTreeItem(
         animationSpec = OrigamiMotion.spatial(),
         label = "chevron"
     )
-    var rowBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var rowBounds by remember { mutableStateOf(Rect.Zero) }
+    val intoThis = drag.spot == Spot.Into(folder.id)
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        val drag = callbacks.drag
-        DisposableEffect(folder.id) { onDispose { drag.folderRows.remove(folder.id) } }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .onGloballyPositioned {
-                    rowBoundsInRoot = it.rectInRoot()
-                    drag.folderRows[folder.id] = rowBoundsInRoot
+                .alpha(if (drag.held == key) 0.35f else 1f)
+                .measuredRow(ctx, key, isFolder = true, open = expanded && hasContent) { rowBounds = it }
+                .dropHighlight(intoThis)
+                // The long press is the drag's; here it only stops the tap. It sits outside the drag:
+                // inner handlers see a move first, and a fired long click swallows every move after.
+                .combinedClickable(onClick = { ctx.onFolderClick(folder) }, onLongClick = {})
+                .dragToArrange(ctx, key, folder.name, Icons.Default.Folder, { rowBounds }) {
+                    ctx.onLongPress(folder, rowBounds.center, rowBounds)
                 }
-                .dropHighlight(drag.target == TreeDrop.Into(folder.id))
-                .dragToMove(callbacks, folder, null, { rowBoundsInRoot }) {
-                    onLongPress(folder, rowBoundsInRoot.center, rowBoundsInRoot)
-                }
-                // The long press is the drag's; here it only stops the tap.
-                .combinedClickable(onClick = { onFolderClick(folder) }, onLongClick = {})
                 .padding(horizontal = 8.dp, vertical = 2.dp)
                 .padding(horizontal = 4.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -447,7 +515,7 @@ private fun FolderTreeItem(
                 if (hasContent) {
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
+                        contentDescription = if (expanded) "Fold" else "Unfold",
                         tint = TreeTextMuted,
                         modifier = Modifier.size(30.dp).rotate(chevronAngle)
                     )
@@ -468,8 +536,11 @@ private fun FolderTreeItem(
             )
         }
 
+        // A closed folder still shows where the drop goes: just under it, one level in.
+        if (!(expanded && hasContent)) LandingSlot(intoThis, drag, depth = 1)
+
         AnimatedVisibility(
-            visible = expanded,
+            visible = expanded && hasContent,
             enter = expandVertically(OrigamiMotion.spatial()) + fadeIn(OrigamiMotion.effects()),
             exit = shrinkVertically(OrigamiMotion.spatial()) + fadeOut(OrigamiMotion.effectsFast())
         ) {
@@ -488,26 +559,8 @@ private fun FolderTreeItem(
                     .padding(start = 8.dp)
             ) {
                 Column {
-                    children.forEach { child ->
-                        FolderTreeItem(
-                            folder = child,
-                            allFolders = allFolders,
-                            allNotes = allNotes,
-                            onFolderClick = onFolderClick,
-                            onNoteClick = onNoteClick,
-                            onLongPress = onLongPress,
-                            onNoteLongPress = onNoteLongPress,
-                            callbacks = callbacks
-                        )
-                    }
-                    folderNotes.forEach { note ->
-                        NoteTreeItem(
-                            note = note,
-                            onClick = { onNoteClick(note.id) },
-                            onLongPress = onNoteLongPress,
-                            callbacks = callbacks
-                        )
-                    }
+                    children.forEach { child -> TreeRow(child, ctx) }
+                    LandingSlot(intoThis, drag, depth = 0)
                 }
             }
         }
@@ -517,19 +570,19 @@ private fun FolderTreeItem(
 /** A note row: a leaf of the tree. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NoteTreeItem(
-    note: Note,
-    onClick: () -> Unit,
-    onLongPress: (note: Note, anchor: Offset, bounds: Rect) -> Unit,
-    callbacks: TreeDragCallbacks
-) {
+private fun NoteTreeItem(note: Note, ctx: TreeContext) {
     var rowBounds by remember { mutableStateOf(Rect.Zero) }
+    val key = Key.N(note.id)
+    val title = note.title.ifBlank { "(Untitled)" }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .onGloballyPositioned { rowBounds = it.rectInRoot() }
-            .dragToMove(callbacks, null, note, { rowBounds }) { onLongPress(note, rowBounds.center, rowBounds) }
-            .combinedClickable(onClick = onClick, onLongClick = {})
+            .alpha(if (ctx.drag.held == key) 0.35f else 1f)
+            .measuredRow(ctx, key, isFolder = false, open = false) { rowBounds = it }
+            .combinedClickable(onClick = { ctx.onNoteClick(note.id) }, onLongClick = {})
+            .dragToArrange(ctx, key, title, NoteType.of(note).icon, { rowBounds }) {
+                ctx.onNoteLongPress(note, rowBounds.center, rowBounds)
+            }
             .padding(horizontal = 8.dp, vertical = 2.dp)
             .padding(horizontal = 4.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -544,7 +597,7 @@ private fun NoteTreeItem(
         )
         Spacer(Modifier.width(10.dp))
         Text(
-            text = note.title.ifBlank { "(Untitled)" },
+            text = title,
             color = MaterialTheme.colorScheme.onBackground,
             style = OxygenType.treeLabel,
             maxLines = 1,

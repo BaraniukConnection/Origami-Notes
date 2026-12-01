@@ -7,6 +7,7 @@ import com.origaminotes.core.data.AppSettings
 import com.origaminotes.core.data.NotesRepository
 import com.origaminotes.core.data.SettingsRepository
 import com.origaminotes.core.model.Folder
+import com.origaminotes.core.logic.TreeArrange
 import com.origaminotes.core.model.Note
 import com.origaminotes.core.model.NoteSortMode
 import com.origaminotes.core.model.PinSize
@@ -124,21 +125,15 @@ class HomeViewModel(
     fun createFolder(name: String) = write("create folder '$name'") { notesRepository.createFolder(name, parentId = null) }
 
     /** A tree drag: [folder] into [parentId] (`null` = the top level), saved straight away. */
-    fun moveFolder(folder: Folder, parentId: Long?) =
-        write("move folder ${folder.id} to $parentId") { notesRepository.moveFolder(folder.id, parentId) }
+    /** A Branches row dragged to a new place — see [TreeArrange]. */
+    fun arrangeTree(key: TreeArrange.Key, spot: TreeArrange.Spot) =
+        write("arrange the tree: $key to $spot") { notesRepository.arrangeTree(key, spot) }
 
     fun deleteFolder(folder: Folder) = write("delete folder ${folder.id}") { notesRepository.deleteFolder(folder) }
 
     fun renameFolder(folder: Folder, name: String) =
         write("rename folder ${folder.id}") { notesRepository.renameFolder(folder.id, name) }
 
-    fun saveAssignModeResult(
-        folders: List<Folder>,
-        noteSortOrders: Map<Long, Long>,
-        noteAssignments: Map<Long, Long?>
-    ) = write("save the Assign Mode result") {
-        notesRepository.saveAssignModeResult(folders, noteSortOrders, noteAssignments)
-    }
 
     private fun write(what: String, block: suspend () -> Unit) {
         appScope.launchLogged(what) { block() }

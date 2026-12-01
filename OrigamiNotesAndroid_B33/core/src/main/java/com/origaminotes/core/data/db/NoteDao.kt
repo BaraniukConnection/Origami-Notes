@@ -48,8 +48,8 @@ interface NoteDao {
     @Query("UPDATE notes SET folderId = :folderId, sortOrder = :now, modifiedAt = :now WHERE id = :id")
     suspend fun setFolder(id: Long, folderId: Long?, now: Long)
 
-    @Query("UPDATE notes SET sortOrder = :sortOrder WHERE id = :id")
-    suspend fun setSortOrder(id: Long, sortOrder: Long)
+    @Query("UPDATE notes SET folderId = :folderId, sortOrder = :sortOrder WHERE id = :id")
+    suspend fun setPlace(id: Long, folderId: Long?, sortOrder: Long)
 
     @Query("UPDATE notes SET content = :content WHERE id = :id")
     suspend fun setContent(id: Long, content: String)

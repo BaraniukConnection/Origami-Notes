@@ -2,7 +2,9 @@ package com.origaminotes.app.ui.common
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -18,4 +20,6 @@ val NoteType.icon: ImageVector
         NoteType.TASK_LIST -> Icons.Default.Checklist
         NoteType.TASK -> Icons.Default.GridView
         NoteType.LIST -> Icons.AutoMirrored.Filled.FormatListBulleted
+        NoteType.DRAW -> Icons.Default.Brush
+        NoteType.WHITEBOARD -> Icons.Default.Dashboard
     }

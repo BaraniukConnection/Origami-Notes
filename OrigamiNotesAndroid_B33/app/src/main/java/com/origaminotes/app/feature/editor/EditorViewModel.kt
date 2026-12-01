@@ -59,6 +59,20 @@ class EditorViewModel(
     /** The body. Text blocks hold the HTML they were loaded with; the live text is the screen's. */
     val blocks = mutableStateListOf<NoteBlock>()
 
+    /**
+     * A Draw or Whiteboard note's body as stored: its own JSON, not note blocks. The canvas screen
+     * decodes it once per [generation] and hands the whole thing back to [saveCanvas].
+     */
+    var canvasJson by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * Whether [noteType] is the note's real kind yet. An existing note's kind is only known once it
+     * is read; until then the screen draws nothing rather than guessing the wrong editor.
+     */
+    var typeKnown by mutableStateOf(noteId == null)
+        private set
+
     /** False while the note is being read. Nothing is drawn from [blocks], or saved, until then. */
     var isLoaded by mutableStateOf(false)
         private set
@@ -92,8 +106,8 @@ class EditorViewModel(
 
     init {
         if (noteId == null) {
-            // A new task list starts empty; the first text block belongs to text notes only.
-            if (!noteType.holdsTasks) blocks.add(NoteBlock.Text())
+            // A new task list or canvas starts empty; the first text block belongs to text notes only.
+            if (!noteType.holdsTasks && !noteType.holdsCanvas) blocks.add(NoteBlock.Text())
             isLoaded = true
         }
     }
@@ -121,7 +135,8 @@ class EditorViewModel(
             isPinned = note.isPinned
             noteType = NoteType.of(note)
             blocks.clear()
-            blocks.addAll(NoteBlocks.decode(note.blocks, note.content))
+            if (noteType.holdsCanvas) canvasJson = note.blocks
+            else blocks.addAll(NoteBlocks.decode(note.blocks, note.content))
             generation++
             write("stamp lastOpenedAt of note $id") { notes.markNoteOpened(id, openedAt) }
         } else {
@@ -131,9 +146,11 @@ class EditorViewModel(
             title = ""
             isPinned = false
             blocks.clear()
-            if (!noteType.holdsTasks) blocks.add(NoteBlock.Text())
+            canvasJson = null
+            if (!noteType.holdsTasks && !noteType.holdsCanvas) blocks.add(NoteBlock.Text())
             generation++
         }
+        typeKnown = true
         isLoaded = true
     }
 
@@ -160,10 +177,22 @@ class EditorViewModel(
      * is never created, an unchanged one is never rewritten (opening a note and backing out must
      * not bump "Last Changed"), and only the first save of a new note inserts.
      */
-    fun save(currentBlocks: List<NoteBlock>, plainText: String) {
+    fun save(currentBlocks: List<NoteBlock>, plainText: String) =
+        persist(NoteBlocks.encode(currentBlocks), plainText, hasContent = plainText.isNotBlank())
+
+    /**
+     * Persists a Draw or Whiteboard note: [json] is its whole canvas, [plainText] the words on it
+     * (none for a drawing). [hasContent] says whether anything was drawn — a drawing has no text to
+     * tell an empty note by.
+     */
+    fun saveCanvas(json: String, plainText: String, hasContent: Boolean) {
+        canvasJson = json
+        persist(json, plainText, hasContent)
+    }
+
+    private fun persist(json: String, plainText: String, hasContent: Boolean) {
         if (!isLoaded) return
-        if (title.isBlank() && plainText.isBlank()) return
-        val json = NoteBlocks.encode(currentBlocks)
+        if (title.isBlank() && !hasContent) return
         val existing = stored
 
         if (existing == null) {
