@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only the launcher name differs; every other string comes from main. -->
+    <string name="app_name">BUILD-OxNotes</string>
+</resources>
