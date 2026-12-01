@@ -10,10 +10,13 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextRange
@@ -41,8 +44,22 @@ class TextBlockStates {
     /** The editor the caret is in, if any. */
     val focused: RichTextState? get() = focusedId?.let { states[it] }
 
+    private val focusRequesters = mutableMapOf<String, FocusRequester>()
+
     fun register(blockId: String, state: RichTextState) {
         states[blockId] = state
+    }
+
+    fun registerFocus(blockId: String, requester: FocusRequester) {
+        focusRequesters[blockId] = requester
+    }
+
+    /** A tap below the last line: the caret goes to the end of the note's last text block. */
+    fun focusEnd(blocks: List<NoteBlock>) {
+        val last = blocks.lastOrNull { it is NoteBlock.Text } ?: return
+        val state = states[last.id] ?: return
+        runCatching { focusRequesters[last.id]?.requestFocus() }
+        state.selection = TextRange(state.annotatedString.text.length)
     }
 
     /** [blocks] with every text block's HTML replaced by what its editor holds now. */
@@ -79,6 +96,8 @@ fun TextBlockEditor(
     onLinkTap: (String) -> Unit
 ) {
     val state = rememberRichTextState()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(focus) { states.registerFocus(block.id, focus) }
 
     // Note links in the accent, web links in blue.
     val linkColors = rememberLinkColors()
@@ -118,6 +137,7 @@ fun TextBlockEditor(
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .focusRequester(focus)
             .onFocusChanged { if (it.isFocused) states.focusedId = block.id }
     )
 }
@@ -132,6 +152,8 @@ fun TextBlockEditor(
 @OptIn(ExperimentalRichTextApi::class)
 internal fun autoLinkUrls(state: RichTextState, text: String, selection: TextRange) {
     if (text.isEmpty()) return
+    // Never while a range is selected: restyling under the selection made it collapse or jump.
+    if (!selection.collapsed) return
     UrlDetector.detect(text).forEach { found ->
         if (selection.start in found.start..found.endExclusive) return@forEach
         val range = TextRange(found.start, found.endExclusive)

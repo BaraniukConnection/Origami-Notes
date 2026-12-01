@@ -1,6 +1,7 @@
 package com.mohamedrejeb.richeditor.utils
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -121,8 +122,11 @@ internal fun AnnotatedString.Builder.append(
         richSpan.text = newText
         richSpan.textRange = TextRange(index, index + richSpan.text.length)
 
-        // Ignore setting the background color for the selected text to avoid the selection being hidden
+        // Ignore setting the background color for the selected text to avoid the selection being hidden.
+        // Only where there IS a background: splitting every selected span restyled the whole
+        // string on each handle move, for nothing.
         if (
+            richSpan.fullSpanStyle.background.isSpecified &&
             !selection.collapsed &&
             selection.min < index + richSpan.text.length &&
             selection.max > index

@@ -194,6 +194,38 @@ class TyperRegressionTest {
         assertTrue(s.annotatedString.spanStyles.none { it.item.background == Color.Transparent })
     }
 
+    // ── Writing feel: selections stay put ──────────────────────────────────────────────────────
+
+    @Test
+    fun movingASelectionWithoutHighlights_doesNotRebuildTheText() {
+        val s = state("<p>hello <b>bold</b> world</p><p>second line</p>")
+        s.select(TextRange(0, 5))
+        val built = s.annotatedString
+        s.select(TextRange(0, 9))
+        s.select(TextRange(2, 14))
+        assertTrue("the text was rebuilt while only the selection moved", built === s.annotatedString)
+        assertEquals(TextRange(2, 14), s.selection)
+    }
+
+    @Test
+    fun selectionOverPlainText_addsNoTransparentBackground() {
+        val s = state("<p>hello world</p>")
+        s.select(TextRange(0, 5))
+        s.moveCaret(1)
+        s.select(TextRange(0, 11))
+        assertTrue(s.annotatedString.spanStyles.none { it.item.background == Color.Transparent })
+    }
+
+    @Test
+    fun selectionOverAHighlight_stillHidesItWhileSelected() {
+        val red = Color(0xFFFF0000)
+        val s = state("<p>hello world</p>")
+        s.select(TextRange(0, 5))
+        s.addSpanStyle(SpanStyle(background = red))
+        s.select(TextRange(0, 8))
+        assertTrue(s.annotatedString.spanStyles.any { it.item.background == Color.Transparent })
+    }
+
     // ── Link colour per URL ──────────────────────────────────────────────────────────────────────
 
     @Test

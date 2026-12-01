@@ -1,5 +1,11 @@
 package com.origaminotes.app.feature.editor
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
+import androidx.compose.foundation.clickable
+
+import androidx.compose.foundation.layout.Box
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -232,7 +238,16 @@ fun EditorScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(24.dp))
+                    // Tapping under the last line puts the caret at the end of the note, as Keep does.
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(240.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { textStates.focusEnd(viewModel.blocks) }
+                    )
                 }
             }
         }

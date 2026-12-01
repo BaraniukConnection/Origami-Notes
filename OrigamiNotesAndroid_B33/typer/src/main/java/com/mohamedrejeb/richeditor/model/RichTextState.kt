@@ -1233,9 +1233,9 @@ public class RichTextState internal constructor(
             tempTextFieldValue.selection != textFieldValue.selection &&
             // Selected text is drawn without its background (see append), so a selection that
             // starts, changes or ends must rebuild the string — otherwise a highlight applied
-            // to it stays hidden until the next edit.
-            tempTextFieldValue.selection.collapsed &&
-            textFieldValue.selection.collapsed
+            // to it stays hidden until the next edit. Without any background in the text there
+            // is nothing to hide, and rebuilding on every handle move made the selection jumpy.
+            ((tempTextFieldValue.selection.collapsed && textFieldValue.selection.collapsed) || !hasBackground())
         ) {
             // Update selection
             textFieldValue = tempTextFieldValue
@@ -2864,108 +2864,27 @@ public class RichTextState internal constructor(
         pressPosition: Offset,
         newSelection: TextRange? = null,
     ) {
-        val selection = newSelection ?: this.selection
-        var pressX = pressPosition.x
-        var pressY = pressPosition.y
-        val textLayoutResult = this.textLayoutResult ?: return
-        var index = 0
+        // On the press itself there is no new caret yet; the tap's own one arrives with
+        // [newSelection] and is corrected then.
+        if (newSelection == null) return
+        val layout = textLayoutResult
+        val textLength = textFieldValue.text.length
+        val caret = if (layout != null && newSelection.collapsed && !singleParagraphMode) {
+            caretForTap(layout, pressPosition, textFieldValue.text)
+        } else null
+        val adjusted = caret?.let { TextRange(it) } ?: TextRange(
+            newSelection.start.coerceIn(0, textLength),
+            newSelection.end.coerceIn(0, textLength)
+        )
+        updateTextFieldValue(textFieldValue.copy(selection = adjusted))
+    }
 
-        // Get the length of the text
-        val textLength = textLayoutResult.layoutInput.text.length
-
-        // Ensure pressY is within valid bounds
-        pressY = pressY.coerceIn(0f, textLayoutResult.size.height.toFloat())
-
-        for (i in 0 until textLayoutResult.lineCount) {
-            index = i
-            val start = textLayoutResult.getLineStart(i)
-            val top = textLayoutResult.getLineTop(i)
-
-            if (i == 0) {
-                if (start > 0f) {
-                    pressX += start
-                }
-
-                if (top > 0f) {
-                    pressY += top
-                }
-            }
-
-            // Make sure pressY is within the current line's top position
-            if (i == 0 && top > pressY) {
-                break
-            }
-
-            if (top > pressY) {
-                index = i - 1
-                break
-            }
-        }
-
-        if (textLayoutResult.lineCount > richParagraphList.size) {
-            val start = textLayoutResult.getLineStart(index)
-            val top = textLayoutResult.getLineTop(index)
-
-            val lineTextStartIndex =
-                textLayoutResult.getOffsetForPosition(
-                    position = Offset(start.toFloat(), top.toFloat())
-                )
-
-            val lineParagraph = getRichParagraphByTextIndex(lineTextStartIndex) ?: return
-
-            var lineParagraphStart = lineParagraph.getFirstNonEmptyChild()?.textRange?.min ?: return
-
-            // Ensure lineParagraphStart is within valid bounds before accessing bounding box
-            if (lineParagraphStart >= textLength) {
-                // Adjust lineParagraphStart to be within valid range
-                lineParagraphStart = (textLength - 1).coerceAtLeast(0)
-            }
-
-            val lineParagraphStartBounds = textLayoutResult.getBoundingBox(lineParagraphStart)
-
-            if (index > 0 && lineParagraphStartBounds.top > pressY) {
-                index--
-            }
-        }
-
-        val selectedParagraph = richParagraphList.getOrNull(index) ?: return
-        val nextParagraph = richParagraphList.getOrNull(index + 1)
-        val nextParagraphStart =
-            nextParagraph?.getFirstNonEmptyChild()?.textRange?.min?.minus(nextParagraph.type.startText.length)
-
-        // Handle selection adjustments
-        if (
-            selection.collapsed &&
-            selection.min == nextParagraphStart
-        ) {
-            updateTextFieldValue(
-                textFieldValue.copy(
-                    selection = TextRange((selection.min - 1).coerceAtLeast(0), (selection.min - 1).coerceAtLeast(0))
-                )
-            )
-        } else if (
-            selection.collapsed &&
-            index == richParagraphList.lastIndex &&
-            selectedParagraph.isEmpty() &&
-            selection.min == selectedParagraph.getFirstNonEmptyChild()?.textRange?.min?.minus(1)
-        ) {
-            updateTextFieldValue(
-                textFieldValue.copy(
-                    selection = TextRange((selection.min + 1).coerceAtMost(textLength - 1), (selection.min + 1).coerceAtMost(textLength - 1))
-                )
-            )
-        } else if (newSelection != null) {
-            // Ensure newSelection is within valid bounds
-            val adjustedSelection = TextRange(
-                newSelection.start.coerceIn(0, textLength),
-                newSelection.end.coerceIn(0, textLength)
-            )
-            updateTextFieldValue(
-                textFieldValue.copy(
-                    selection = adjustedSelection
-                )
-            )
-        }
+    /** True when any span of the text has a background (highlight or code) to keep visible. */
+    private fun hasBackground(): Boolean {
+        fun RichSpan.has(): Boolean =
+            fullSpanStyle.background.isSpecified && fullSpanStyle.background != Color.Transparent ||
+                children.any { it.has() }
+        return richParagraphList.any { p -> p.children.any { it.has() } }
     }
 
     private var registerLastPressPositionJob: Job? = null

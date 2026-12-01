@@ -23,4 +23,11 @@ Modified for Origami Notes. Changes from upstream rc10:
   (`<b>bold</b> <i>italic</i>`); upstream dropped it as layout whitespace.
 - After the keyboard steps over a paragraph separator in place of typing the space that follows
   a committed suggestion, that space is typed, so the next word does not stick to it.
+- A tap snaps the caret like Keep (caretForTap): right of a line's text → the end of that text on
+  that line (upstream landed after the paragraph-separator space, i.e. at the start of the next
+  line); left of it → the line start; below the last line → the end. Upstream's adjustSelection
+  heuristic, which mixed up visual lines and paragraphs, is replaced.
+- Moving a selection no longer rebuilds the styled text unless the text has a background to hide
+  under the selection, and only spans that have a background are split for it — selections no
+  longer jump or collapse while their handles are dragged.
 - JVM regression tests in src/test (TyperRegressionTest).
