@@ -151,7 +151,7 @@ private fun TaskBody(
     if (tasks.isEmpty()) {
         Hint("No tasks yet")
     } else if (layout == TaskLayout.PANELS) {
-        val (before, after) = NoteBlocks.split(NoteBlocks.byImportance(tasks), placement)
+        val (before, after) = NoteBlocks.split(tasks.sortedBy { it.order }, placement)
         LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
             tileRows(before, open)
             completedLine(before, after, tasks)

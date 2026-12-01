@@ -28,12 +28,14 @@ import com.origaminotes.core.logic.NoteBlocks
 import com.origaminotes.core.model.CompletedPlacement
 import com.origaminotes.core.model.NoteBlock
 import com.origaminotes.core.model.TaskLayout
+import com.origaminotes.core.model.TaskTileSize
+import androidx.compose.ui.geometry.Rect
 
 /**
  * A task-list note body, in whichever arrangement its kind asks for.
  *
- * On the time grid and the Task board, tapping empty space adds a task and tapping a task edits
- * it in a dialog. A List is edited in place, row by row — see [ChecklistEditor].
+ * On the time grid tapping empty space adds a task and tapping one edits it in a dialog; on the
+ * Task board a task opens as a card ([TaskCard]). A List is edited in place, row by row — see [ChecklistEditor].
  */
 @Composable
 fun TaskNoteBody(
@@ -42,18 +44,27 @@ fun TaskNoteBody(
     layout: TaskLayout,
     /** Where finished items are shown. The legacy time grid ignores it — time fixes its rows. */
     completedPlacement: CompletedPlacement = CompletedPlacement.DEFAULT,
+    /** The Task board's card writes its description with links; the editor provides them. */
+    links: TaskCardLinks,
     modifier: Modifier = Modifier
 ) {
     var editing by remember { mutableStateOf<NoteBlock.Task?>(null) }
     var isNew by remember { mutableStateOf(false) }
+    // Where the card grows from: the tapped tile, or nothing for a new task.
+    var openedFrom by remember { mutableStateOf(Rect.Zero) }
 
     fun toggleDone(task: NoteBlock.Task) {
         onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
     }
 
     fun addAt(startMinute: Int = 9 * 60) {
-        editing = NoteBlock.Task(order = tasks.size, startMinute = startMinute)
+        editing = NoteBlock.Task(
+            order = (tasks.maxOfOrNull { it.order } ?: -1) + 1,
+            startMinute = startMinute,
+            size = if (layout == TaskLayout.PANELS) TaskTileSize.DEFAULT else null
+        )
         isNew = true
+        openedFrom = Rect.Zero
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -69,7 +80,8 @@ fun TaskNoteBody(
                 completedPlacement = completedPlacement,
                 onToggleDone = ::toggleDone,
                 onAdd = { addAt() },
-                onEdit = { editing = it; isNew = false }
+                onEdit = { task, bounds -> editing = task; isNew = false; openedFrom = bounds },
+                onTasksChange = onTasksChange
             )
             TaskLayout.CHECKLIST -> ChecklistEditor(
                 items = tasks,
@@ -79,7 +91,24 @@ fun TaskNoteBody(
         }
     }
 
-    editing?.let { task ->
+    val current = editing
+    if (current != null && layout == TaskLayout.PANELS) {
+        TaskCard(
+            task = current,
+            isNew = isNew,
+            from = openedFrom,
+            links = links,
+            onSave = { edited ->
+                onTasksChange(if (isNew) tasks + edited else tasks.map { if (it.id == edited.id) edited else it })
+                editing = null
+            },
+            onDelete = {
+                onTasksChange(tasks.filterNot { it.id == current.id })
+                editing = null
+            },
+            onDiscard = { editing = null }
+        )
+    } else editing?.let { task ->
         TaskEditDialog(
             task = task,
             isNew = isNew,

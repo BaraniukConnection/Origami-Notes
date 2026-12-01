@@ -1,112 +1,240 @@
 package com.origaminotes.app.feature.editor.tasks
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.origaminotes.app.ui.common.TaskPanel
+import androidx.compose.ui.unit.toOffset
+import androidx.compose.ui.unit.toSize
+import com.origaminotes.app.ui.common.Elevation
+import com.origaminotes.app.ui.common.OxygenDropdownMenu
+import com.origaminotes.app.ui.common.pane
+import com.origaminotes.app.ui.common.rectInRoot
+import com.origaminotes.app.ui.theme.OrigamiAccents
 import com.origaminotes.core.logic.NoteBlocks
 import com.origaminotes.core.model.CompletedPlacement
 import com.origaminotes.core.model.NoteBlock
-import com.origaminotes.core.model.TaskImportance
+import com.origaminotes.core.model.TaskTileSize
+import kotlin.math.roundToInt
 
 /**
- * Tiles on a canvas. Importance sets the tile's size, so what matters is simply bigger: four
- * normal tasks fill two rows of two, a medium one runs two rows tall, a critical one takes the
- * full width and both rows.
+ * The Task board: tiles on a two-lane canvas, in the user's order. Each tile has its own size
+ * ([TaskTileSize]); importance only outlines it.
  *
- * Tiles are packed automatically rather than dragged. The grid drops each tile into whichever
- * lane is currently shorter, so ordering by importance first — full-width, then tall, then
- * small — leaves the small ones to fill whatever gaps the big ones left.
+ * Long-press a tile and let go for its sizes; long-press and move to drag it — the others make
+ * room as it passes, and the new order is kept straight away. Tap a tile to open its card.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TaskPanelGrid(
     tasks: List<NoteBlock.Task>,
     completedPlacement: CompletedPlacement,
     onToggleDone: (NoteBlock.Task) -> Unit,
     onAdd: () -> Unit,
-    onEdit: (NoteBlock.Task) -> Unit
+    onEdit: (NoteBlock.Task, Rect) -> Unit,
+    onTasksChange: (List<NoteBlock.Task>) -> Unit
 ) {
     // `split` orders the groups, so under TOP the first group is the finished one.
     val (before, after) = remember(tasks, completedPlacement) {
-        NoteBlocks.split(NoteBlocks.byImportance(tasks), completedPlacement)
+        NoteBlocks.split(tasks.sortedBy { it.order }, completedPlacement)
+    }
+    val gridState = rememberLazyStaggeredGridState()
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val currentTasks by rememberUpdatedState(tasks)
+
+    // ── Drag ────────────────────────────────────────────────────────────────
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var finger by remember { mutableStateOf(Offset.Zero) }
+    var grab by remember { mutableStateOf(Offset.Zero) }
+    var ghostSize by remember { mutableStateOf(Size.Zero) }
+    var gridOrigin by remember { mutableStateOf(Offset.Zero) }
+    var boardOrigin by remember { mutableStateOf(Offset.Zero) }
+    // The tile just swapped with: different sizes can leave the finger over it after the swap.
+    val lastSwap = remember { arrayOf<String?>(null) }
+    var sizeMenuFor by remember { mutableStateOf<String?>(null) }
+
+    fun retarget() {
+        val id = draggingId ?: return
+        val local = finger - gridOrigin
+        val hit = gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+            val key = info.key
+            key is String && key != id && key != DIVIDER_KEY &&
+                Rect(info.offset.toOffset(), info.size.toSize()).contains(local)
+        }?.key as String?
+        if (hit == null) { lastSwap[0] = null; return }
+        if (hit == lastSwap[0]) return
+        lastSwap[0] = hit
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onTasksChange(NoteBlocks.moveTask(currentTasks, id, hit))
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Above the tiles: with auto-packing the end of the grid is not a fixed place, so a
-        // button under it would wander.
-        AddTaskRow(onAdd)
-        LazyVerticalStaggeredGrid(
-            columns = StaggeredGridCells.Fixed(2),
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(TileGap),
-            verticalItemSpacing = TileGap,
-            contentPadding = PaddingValues(bottom = 24.dp)
+    @Composable
+    fun Tile(task: NoteBlock.Task) {
+        var bounds by remember { mutableStateOf(Rect.Zero) }
+        val size = TaskTileSize.of(task)
+        Box(
+            Modifier
+                .height(heightOf(size))
+                .onGloballyPositioned { bounds = it.rectInRoot() }
+                .alpha(if (draggingId == task.id) 0.3f else 1f)
         ) {
-            items(
-                items = before,
-                key = { it.id },
-                span = ::spanOf
-            ) { task ->
-                TaskTile(task, onToggleDone, onEdit)
-            }
-            if (before.isNotEmpty() && after.isNotEmpty()) {
-                // A full-line item is what makes the two lanes line up again, so the divider
-                // really does separate the groups rather than cut through one of them.
-                item(key = "done-divider", span = StaggeredGridItemSpan.FullLine) {
-                    CompletedDivider(tasks.count { it.done })
+            TaskBoardTile(
+                task = task,
+                onToggleDone = { onToggleDone(task) },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(task.id) {
+                        val slop = viewConfiguration.touchSlop
+                        var travel = Offset.Zero
+                        var moved = false
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { local ->
+                                travel = Offset.Zero
+                                moved = false
+                                grab = local
+                                finger = bounds.topLeft + local
+                                ghostSize = bounds.size
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                travel += amount
+                                if (!moved && travel.getDistance() > slop) {
+                                    moved = true
+                                    draggingId = task.id
+                                }
+                                if (moved) {
+                                    finger = bounds.topLeft + grab + travel
+                                    retarget()
+                                }
+                            },
+                            onDragEnd = {
+                                if (moved) { draggingId = null; lastSwap[0] = null } else sizeMenuFor = task.id
+                            },
+                            onDragCancel = { draggingId = null; lastSwap[0] = null }
+                        )
+                    }
+                    // The long press belongs to the drag above; here it only stops the tap.
+                    .combinedClickable(onClick = { onEdit(task, bounds) }, onLongClick = {})
+            )
+            OxygenDropdownMenu(expanded = sizeMenuFor == task.id, onDismissRequest = { sizeMenuFor = null }) {
+                TaskTileSize.entries.forEach { option ->
+                    val current = option == size
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                option.label,
+                                color = if (current) OrigamiAccents.colors.accentInk else OrigamiAccents.colors.ink,
+                                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        },
+                        onClick = {
+                            sizeMenuFor = null
+                            onTasksChange(currentTasks.map { if (it.id == task.id) it.copy(size = option) else it })
+                        }
+                    )
                 }
             }
-            items(
-                items = after,
-                key = { it.id },
-                span = ::spanOf
-            ) { task ->
-                TaskTile(task, onToggleDone, onEdit)
+        }
+    }
+
+    Box(Modifier.fillMaxSize().onGloballyPositioned { boardOrigin = it.positionInRoot() }) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            AddTaskRow(onAdd)
+            LazyVerticalStaggeredGrid(
+                state = gridState,
+                columns = StaggeredGridCells.Fixed(2),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { gridOrigin = it.positionInRoot() },
+                horizontalArrangement = Arrangement.spacedBy(TileGap),
+                verticalItemSpacing = TileGap,
+                contentPadding = PaddingValues(bottom = 24.dp)
+            ) {
+                items(items = before, key = { it.id }, span = ::spanOf) { task ->
+                    Box(Modifier.animateItem()) { Tile(task) }
+                }
+                if (before.isNotEmpty() && after.isNotEmpty()) {
+                    // A full-line item is what makes the two lanes line up again, so the divider
+                    // really does separate the groups rather than cut through one of them.
+                    item(key = DIVIDER_KEY, span = StaggeredGridItemSpan.FullLine) {
+                        CompletedDivider(tasks.count { it.done })
+                    }
+                }
+                items(items = after, key = { it.id }, span = ::spanOf) { task ->
+                    Box(Modifier.animateItem()) { Tile(task) }
+                }
+            }
+        }
+
+        // The held tile follows the finger, lifted to `elev-2` at 102%.
+        draggingId?.let { id ->
+            tasks.firstOrNull { it.id == id }?.let { task ->
+                Box(
+                    Modifier
+                        .offset {
+                            val at = finger - grab - boardOrigin
+                            IntOffset(at.x.roundToInt(), at.y.roundToInt())
+                        }
+                        .width(with(density) { ghostSize.width.toDp() })
+                        .height(with(density) { ghostSize.height.toDp() })
+                        .graphicsLayer { scaleX = 1.02f; scaleY = 1.02f }
+                        .pane(OrigamiAccents.colors.accentTile, TaskTileShape, Elevation.Two)
+                ) {
+                    TaskBoardTile(task = task, modifier = Modifier.fillMaxSize())
+                }
             }
         }
     }
 }
 
-/** One row of the Panels canvas: a normal task's height. */
+private const val DIVIDER_KEY = "done-divider"
+
+/** One row of the board: a Small tile's height. */
 private val TileHeight = 82.dp
 
 /** Space between tiles, both ways. */
 private val TileGap = 8.dp
 
-/**
- * A medium or critical task spans two rows — so it is two tiles PLUS the gap between them. Without
- * the gap, two normal tiles stacked in one lane came out 8dp taller than the medium tile beside
- * them, and the canvas stopped lining up.
- */
-private val TallTileHeight = TileHeight * 2 + TileGap
+/** n rows are n tiles PLUS the gaps between them, so two Smalls stacked line up with one Tall. */
+private fun heightOf(size: TaskTileSize): Dp = TileHeight * size.rows + TileGap * (size.rows - 1)
 
-/** A critical task claims the whole row; everything else takes one lane. */
 private fun spanOf(task: NoteBlock.Task): StaggeredGridItemSpan =
-    if (task.importance == TaskImportance.CRITICAL) StaggeredGridItemSpan.FullLine
-    else StaggeredGridItemSpan.SingleLane
-
-@Composable
-private fun TaskTile(
-    task: NoteBlock.Task,
-    onToggleDone: (NoteBlock.Task) -> Unit,
-    onEdit: (NoteBlock.Task) -> Unit
-) {
-    TaskPanel(
-        task = task,
-        showTime = false,
-        modifier = Modifier.height(if (task.importance == TaskImportance.NORMAL) TileHeight else TallTileHeight),
-        onToggleDone = { onToggleDone(task) },
-        onClick = { onEdit(task) }
-    )
-}
+    if (TaskTileSize.of(task).wide) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane

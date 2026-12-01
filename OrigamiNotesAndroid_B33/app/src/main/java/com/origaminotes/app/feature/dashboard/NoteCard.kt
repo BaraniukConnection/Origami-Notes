@@ -1,5 +1,7 @@
 package com.origaminotes.app.feature.dashboard
 
+import com.origaminotes.app.feature.editor.tasks.MiniTaskBoard
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -121,7 +123,7 @@ fun NoteCard(
             if (note.title.isNotEmpty()) Spacer(modifier = Modifier.height(6.dp))
             if (height != null) {
                 BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    NotePreview(note, limit = null, room = maxHeight, taskPlacement, listPlacement)
+                    NotePreview(note, limit = null, room = maxHeight, taskPlacement, listPlacement, size)
                 }
             } else {
                 NotePreview(note, limit = previewItems, room = null, taskPlacement, listPlacement)
@@ -152,7 +154,8 @@ private fun NotePreview(
     limit: Int?,
     room: Dp?,
     taskPlacement: CompletedPlacement,
-    listPlacement: CompletedPlacement
+    listPlacement: CompletedPlacement,
+    size: PinSize? = null
 ) {
     val type = NoteType.of(note)
     if (type.holdsTasks) {
@@ -170,6 +173,11 @@ private fun NotePreview(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
             )
+            return
+        }
+        // A Task board pinned at Full shows itself: its tiles, as inside the note.
+        if (layout == TaskLayout.PANELS && size == PinSize.FULL && room != null) {
+            MiniTaskBoard(ordered)
             return
         }
         val isList = layout == TaskLayout.CHECKLIST

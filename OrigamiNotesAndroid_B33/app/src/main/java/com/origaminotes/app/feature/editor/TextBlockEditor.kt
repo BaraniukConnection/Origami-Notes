@@ -130,7 +130,7 @@ fun TextBlockEditor(
  * every keystroke without looping.
  */
 @OptIn(ExperimentalRichTextApi::class)
-private fun autoLinkUrls(state: RichTextState, text: String, selection: TextRange) {
+internal fun autoLinkUrls(state: RichTextState, text: String, selection: TextRange) {
     if (text.isEmpty()) return
     UrlDetector.detect(text).forEach { found ->
         if (selection.start in found.start..found.endExclusive) return@forEach

@@ -2,11 +2,38 @@ package com.origaminotes.core.model
 
 import java.util.UUID
 
-/** How much room a task claims on the Panels canvas. */
+/**
+ * How much a task matters. On the Task board it shows only as the tile's outline (Medium in
+ * `attention`, Critical in `danger`); it no longer sizes or orders the tile — see [TaskTileSize].
+ */
 enum class TaskImportance(val label: String) {
     NORMAL("Normal"),
     MEDIUM("Medium"),
     CRITICAL("Critical")
+}
+
+/**
+ * A task tile on the Task board, in a grid two lanes wide: one lane or both, one row or two.
+ * Two Smalls stacked are exactly one Tall; a Full is two Wides stacked.
+ */
+enum class TaskTileSize(val label: String, val wide: Boolean, val rows: Int) {
+    SMALL("Small", wide = false, rows = 1),
+    WIDE("Wide", wide = true, rows = 1),
+    TALL("Tall", wide = false, rows = 2),
+    FULL("Full", wide = true, rows = 2);
+
+    companion object {
+        val DEFAULT = SMALL
+
+        fun fromName(name: String?): TaskTileSize? = entries.firstOrNull { it.name == name }
+
+        /** The size a tile has: its own, or — saved before sizes — what its importance gave it. */
+        fun of(task: NoteBlock.Task): TaskTileSize = task.size ?: when (task.importance) {
+            TaskImportance.NORMAL -> SMALL
+            TaskImportance.MEDIUM -> TALL
+            TaskImportance.CRITICAL -> FULL
+        }
+    }
 }
 
 /**
@@ -45,10 +72,17 @@ sealed interface NoteBlock {
         val startMinute: Int = 9 * 60,
         val durationMinutes: Int = 60,
         val done: Boolean = false,
-        /** Drives tile size in the Panels layout; ignored by the other two. */
+        /** The outline of its tile on the Task board; ignored by the other two layouts. */
         val importance: TaskImportance = TaskImportance.NORMAL,
         /** Checklist nesting: 0 is a top-level item, 1 a sub-item. One level, as in Keep. */
-        val indent: Int = 0
+        val indent: Int = 0,
+        /** A longer description, as the rich-text HTML VDS: Typer writes. Empty for most tasks. */
+        val description: String = "",
+        /**
+         * The tile's size on the Task board, chosen by the user. `null` for tasks saved before it
+         * existed: they keep the size their importance used to give them ([TaskTileSize.of]).
+         */
+        val size: TaskTileSize? = null
     ) : NoteBlock {
         val endMinute: Int get() = (startMinute + durationMinutes).coerceAtMost(DAY_MINUTES)
     }

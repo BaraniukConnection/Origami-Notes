@@ -51,6 +51,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mohamedrejeb.richeditor.model.RichTextState
+import com.origaminotes.app.feature.editor.tasks.TaskCardLinks
 import com.origaminotes.app.feature.editor.tasks.TaskNoteBody
 import com.origaminotes.app.ui.common.SelectNoteDialog
 import com.origaminotes.app.ui.theme.OrigamiAccents
@@ -69,7 +70,9 @@ fun EditorScreen(
     val noteType = viewModel.noteType
     // Per read of the note, like the editors it holds: see EditorViewModel.generation.
     val textStates = remember(viewModel.generation) { TextBlockStates() }
-    val focusedState = textStates.focused
+    // A task card's description, while it has the caret: the link dialogs act on it then.
+    var taskDescription by remember { mutableStateOf<RichTextState?>(null) }
+    val focusedState = textStates.focused ?: taskDescription
 
     var showNotePicker by remember { mutableStateOf(false) }
     var showWebLinkDialog by remember { mutableStateOf(false) }
@@ -192,6 +195,12 @@ fun EditorScreen(
                     onTasksChange = viewModel::setTasks,
                     layout = noteType.taskLayout ?: TaskLayout.CHECKLIST,
                     completedPlacement = settings.completedPlacementFor(noteType),
+                    links = TaskCardLinks(
+                        onEditorFocus = { taskDescription = it },
+                        onLinkNote = { if (focusedState != null) showNotePicker = true },
+                        onLinkWeb = { if (focusedState != null) showWebLinkDialog = true },
+                        onLinkTap = { url -> if (settings.confirmLinkOpen) pendingLinkUrl = url else followLink(url) }
+                    ),
                     modifier = Modifier.weight(1f)
                 )
             } else {
@@ -278,7 +287,7 @@ fun EditorScreen(
  * caret and applies a tap to that block. With no block focused every button is a no-op.
  */
 @Composable
-private fun FormattingToolbar(
+internal fun FormattingToolbar(
     focusedState: RichTextState?,
     onLinkNote: () -> Unit,
     onLinkWeb: () -> Unit

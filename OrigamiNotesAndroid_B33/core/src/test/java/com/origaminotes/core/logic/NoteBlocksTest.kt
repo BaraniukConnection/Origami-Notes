@@ -4,8 +4,10 @@ import com.origaminotes.core.model.CompletedPlacement
 import com.origaminotes.core.model.NoteBlock
 import com.origaminotes.core.model.TaskImportance
 import com.origaminotes.core.model.TaskLayout
+import com.origaminotes.core.model.TaskTileSize
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class NoteBlocksTest {
@@ -244,7 +246,7 @@ class NoteBlocksTest {
     // ── previewTasks ─────────────────────────────────────────────────────────
 
     @Test
-    fun `a task board previews by importance, finished last`() {
+    fun `a task board previews in its own order, finished last`() {
         val tasks = listOf(
             NoteBlock.Task(id = "n", order = 0),
             NoteBlock.Task(id = "done", order = 1, importance = TaskImportance.CRITICAL, done = true),
@@ -252,7 +254,43 @@ class NoteBlocksTest {
             NoteBlock.Task(id = "m", order = 3, importance = TaskImportance.MEDIUM)
         )
         val ids = NoteBlocks.previewTasks(tasks, TaskLayout.PANELS, CompletedPlacement.BOTTOM, 0).map { it.id }
-        assertEquals(listOf("c", "m", "n", "done"), ids)
+        assertEquals(listOf("n", "c", "m", "done"), ids)
+    }
+
+    // ── Task board: description, size, order ───────────────────────────────
+
+    @Test
+    fun `description and size survive a round trip`() {
+        val task = NoteBlock.Task(id = "t", text = "Call", description = "<p><b>Bank</b> at 9</p>", size = TaskTileSize.WIDE)
+        val back = NoteBlocks.decode(NoteBlocks.encode(listOf(task)), "").single() as NoteBlock.Task
+        assertEquals(task, back)
+    }
+
+    @Test
+    fun `tasks saved before sizes keep the size their importance gave them`() {
+        val json = NoteBlocks.encode(listOf(NoteBlock.Task(id = "t", importance = TaskImportance.MEDIUM)))
+        val back = NoteBlocks.decode(json, "").single() as NoteBlock.Task
+        assertEquals(null, back.size)
+        assertEquals("", back.description)
+        assertEquals(TaskTileSize.TALL, TaskTileSize.of(back))
+        assertEquals(TaskTileSize.FULL, TaskTileSize.of(back.copy(importance = TaskImportance.CRITICAL)))
+        assertEquals(TaskTileSize.SMALL, TaskTileSize.of(back.copy(importance = TaskImportance.CRITICAL, size = TaskTileSize.SMALL)))
+    }
+
+    @Test
+    fun `moving a task puts it where the target was and renumbers the order`() {
+        val tasks = listOf("a", "b", "c", "d").mapIndexed { i, id -> NoteBlock.Task(id = id, order = i) }
+        val moved = NoteBlocks.moveTask(tasks, "d", "b")
+        assertEquals(listOf("a", "d", "b", "c"), moved.sortedBy { it.order }.map { it.id })
+        assertEquals(listOf(0, 1, 2, 3), moved.map { it.order })
+        assertEquals(listOf("b", "c", "d", "a"), NoteBlocks.moveTask(tasks, "a", "d").sortedBy { it.order }.map { it.id })
+        assertSame(tasks, NoteBlocks.moveTask(tasks, "a", "a"))
+    }
+
+    @Test
+    fun `the plain mirror carries a task's description`() {
+        val plain = NoteBlocks.toPlainText(listOf(NoteBlock.Task(text = "Call", description = "<p>the <b>bank</b></p>")))
+        assertEquals("○ Call — the bank", plain)
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.origaminotes.core.model.Note
 import com.origaminotes.core.model.NoteBlock
 import com.origaminotes.core.model.TaskImportance
 import com.origaminotes.core.model.TaskLayout
+import com.origaminotes.core.model.TaskTileSize
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,6 +35,8 @@ object NoteBlocks {
                             put("done", block.done)
                             put("importance", block.importance.name)
                             put("indent", block.indent)
+                            if (block.description.isNotEmpty()) put("desc", block.description)
+                            block.size?.let { put("size", it.name) }
                         }
                     }
                 }
@@ -74,7 +77,9 @@ object NoteBlocks {
                                 importance = TaskImportance.entries
                                     .firstOrNull { it.name == o.optString("importance") }
                                     ?: TaskImportance.NORMAL,
-                                indent = o.optInt("indent", 0).coerceIn(0, NoteBlock.MAX_INDENT)
+                                indent = o.optInt("indent", 0).coerceIn(0, NoteBlock.MAX_INDENT),
+                                description = o.optString("desc", ""),
+                                size = TaskTileSize.fromName(o.optString("size", ""))
                             )
                         )
                     }
@@ -105,9 +110,19 @@ object NoteBlocks {
             .filterIsInstance<NoteBlock.Task>()
             .sortedBy { it.order }
 
-    /** A Task board's order: the most important first, then the order they were added in. */
-    fun byImportance(tasks: List<NoteBlock.Task>): List<NoteBlock.Task> =
-        tasks.sortedWith(compareByDescending<NoteBlock.Task> { it.importance.ordinal }.thenBy { it.order })
+    /**
+     * Moves task [movedId] to where [targetId] is on a Task board, the others shifting to make
+     * room, and renumbers every `order` so the result is exactly what was shown. The user's
+     * order is the board's order: nothing re-sorts it.
+     */
+    fun moveTask(tasks: List<NoteBlock.Task>, movedId: String, targetId: String): List<NoteBlock.Task> {
+        val ordered = tasks.sortedBy { it.order }.toMutableList()
+        val from = ordered.indexOfFirst { it.id == movedId }
+        val to = ordered.indexOfFirst { it.id == targetId }
+        if (from < 0 || to < 0 || from == to) return tasks
+        ordered.add(to, ordered.removeAt(from))
+        return ordered.mapIndexed { i, task -> task.copy(order = i) }
+    }
 
     /**
      * The two groups a task list is drawn in: what goes before the divider, and what goes after.
@@ -126,7 +141,7 @@ object NoteBlocks {
 
     /**
      * The items a Dashboard card shows for a note that holds tasks, best first and in the order the
-     * note itself shows them: a Task board by importance, a List in its own order, the legacy day
+     * note itself shows them: a Task board in its own order, a List in its own order, the legacy day
      * grid by what is coming up. Finished items sit where [placement] puts them. The caller takes
      * as many as the card has room for.
      */
@@ -136,7 +151,7 @@ object NoteBlocks {
         placement: CompletedPlacement,
         nowMinute: Int
     ): List<NoteBlock.Task> = when (layout) {
-        TaskLayout.PANELS -> split(byImportance(tasks), placement).let { (before, after) -> before + after }
+        TaskLayout.PANELS -> split(tasks.sortedBy { it.order }, placement).let { (before, after) -> before + after }
         TaskLayout.CHECKLIST -> Checklist.sections(tasks, placement).let { s ->
             (if (s.finishedFirst) s.finished + s.movable else s.movable + s.finished)
                 .filterNot { it.ghost }
@@ -204,7 +219,12 @@ object NoteBlocks {
                 // No time: only the legacy time grid ever shows one, and every other task
                 // carries the 9:00 it was born with — which would read as a real time in
                 // search results and widget snippets.
-                is NoteBlock.Task -> "${if (block.done) "✓" else "○"} ${block.text}"
+                is NoteBlock.Task -> buildString {
+                    append(if (block.done) "✓" else "○").append(' ').append(block.text)
+                    // The description is searchable too, after a dash on the same line.
+                    val description = stripHtml(block.description).replace('\n', ' ').trim()
+                    if (description.isNotEmpty()) append(" — ").append(description)
+                }
             }
         }.trim()
 
