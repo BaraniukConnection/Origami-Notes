@@ -1,5 +1,8 @@
 package com.origaminotes.app.feature.dashboard
 
+import com.origaminotes.app.ui.common.Elevation
+import com.origaminotes.app.ui.common.pane
+
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -369,8 +372,9 @@ fun NoteGrid(
                     modifier = Modifier
                         .offset { IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }
                         .width(with(density) { ghostSize.width.toDp() })
-                        .graphicsLayer { scaleX = 1.03f; scaleY = 1.03f }
-                        .shadow(12.dp, RoundedCornerShape(12.dp))
+                        .graphicsLayer { scaleX = 1.02f; scaleY = 1.02f }
+                        // A dragged card lifts to `elev-2` at 102%.
+                        .pane(OrigamiAccents.colors.surface, RoundedCornerShape(12.dp), Elevation.Two)
                 )
             }
         }

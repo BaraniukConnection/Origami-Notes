@@ -1,5 +1,7 @@
 package com.origaminotes.app.feature.dashboard
 
+import com.origaminotes.app.ui.theme.OrigamiMotion
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -44,8 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.origaminotes.app.ui.common.Glass
-import com.origaminotes.app.ui.common.glass
+import com.origaminotes.app.ui.common.Fill
+import com.origaminotes.app.ui.common.pane
 import com.origaminotes.app.ui.common.icon
 import com.origaminotes.app.ui.theme.OrigamiAccents
 import com.origaminotes.app.ui.theme.OxygenAccent
@@ -72,7 +74,8 @@ fun NoteResizePicker(
     LaunchedEffect(Unit) { visible = true }
     val scale by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(150)
+        animationSpec = OrigamiMotion.lively(),
+        label = "resize"
     )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -116,14 +119,14 @@ private fun SizeOptionPanel(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // A sub-menu over the content, so glass: the current size in green glass, the rest quiet.
+    // A sub-menu over the content, so solid panes: the current size in green, the rest `surface`.
     // The current one is also bold — on light grounds the green alone would not say it.
     val shape = RoundedCornerShape(16.dp)
     val fgColor = if (isSelected) OrigamiAccents.onAccent else MaterialTheme.colorScheme.onSurface
     Column(
         modifier = modifier
             .height(72.dp)
-            .glass(if (isSelected) Glass.accent else Glass.surface, shape)
+            .pane(if (isSelected) Fill.accent else Fill.surface, shape)
             .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

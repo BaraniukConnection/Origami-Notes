@@ -1,5 +1,9 @@
 package com.origaminotes.app.feature.branches
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import com.origaminotes.app.ui.theme.OrigamiMotion
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -150,7 +154,7 @@ private fun FolderTreeItem(
     var expanded by remember { mutableStateOf(false) }
     val chevronAngle by animateFloatAsState(
         targetValue = if (expanded) 90f else 0f,
-        animationSpec = tween(200),
+        animationSpec = OrigamiMotion.spatial(),
         label = "chevron"
     )
     var rowBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
@@ -204,8 +208,8 @@ private fun FolderTreeItem(
 
         AnimatedVisibility(
             visible = expanded,
-            enter = expandVertically(tween(200)),
-            exit = shrinkVertically(tween(200))
+            enter = expandVertically(OrigamiMotion.spatial()) + fadeIn(OrigamiMotion.effects()),
+            exit = shrinkVertically(OrigamiMotion.spatial()) + fadeOut(OrigamiMotion.effectsFast())
         ) {
             val guide = TreeLineColor
             Box(

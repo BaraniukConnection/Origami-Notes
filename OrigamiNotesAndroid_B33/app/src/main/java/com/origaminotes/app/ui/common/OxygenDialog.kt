@@ -36,8 +36,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.origaminotes.app.ui.theme.OrigamiAccents
 import com.origaminotes.app.ui.theme.OxygenType
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.haze
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import com.origaminotes.app.ui.theme.OrigamiMotion
 
 private val DialogShape = RoundedCornerShape(24.dp)
 
@@ -62,23 +67,19 @@ private val LocalDialogHost = staticCompositionLocalOf<DialogHostState?> { null 
 /**
  * Where the app's dialogs and menus are drawn: in the app's own window, over [content].
  *
- * Not in windows of their own — that is what makes them glass. Android blurs behind a separate
- * window only by a fixed amount and only for some kinds of window, and Haze cannot see across
- * windows at all; drawn here, a dialog or a menu blurs the app exactly as the island does.
+ * Not in windows of their own: drawn here they share the app's theme, insets and keyboard, a menu
+ * can be placed against the control that opened it, and none of them takes focus from the editor.
  */
 @Composable
 fun DialogHost(content: @Composable () -> Unit) {
     val host = remember { DialogHostState() }
-    val backdrop = remember { HazeState() }
     CompositionLocalProvider(LocalDialogHost provides host) {
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().haze(backdrop)) { content() }
-            CompositionLocalProvider(LocalGlassSource provides backdrop) {
-                host.entries.forEach { entry ->
-                    key(entry) {
-                        BackHandler { entry.onDismiss.value() }
-                        entry.layer.value()
-                    }
+            content()
+            host.entries.forEach { entry ->
+                key(entry) {
+                    BackHandler { entry.onDismiss.value() }
+                    entry.layer.value()
                 }
             }
         }
@@ -102,15 +103,30 @@ internal fun showOverlay(onDismiss: () -> Unit, layer: @Composable () -> Unit): 
     return true
 }
 
-/** A dialog's layer: the blurred scrim, and the glass pane centred above the keyboard. */
+/**
+ * A dialog's layer: the scrim, and the `surface` pane centred above the keyboard. It settles from
+ * 96% with a fade on `spring-spatial-slow` — no overshoot: a dialog asks, it doesn't perform.
+ */
 @Composable
 private fun DialogLayer(onDismiss: () -> Unit, body: @Composable () -> Unit) {
+    val motion = OrigamiMotion
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+    val progress by animateFloatAsState(if (visible) 1f else 0f, motion.spatialSlow(), label = "dialog")
+    val from = motion.enterScale(0.96f)
+
     SpotlightOverlay(cardBounds = Rect.Zero, onDismiss = onDismiss)
     Box(Modifier.fillMaxSize().imePadding().padding(16.dp), contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
                 .widthIn(max = DialogWidth)
-                .glass(Glass.surface, DialogShape)
+                .graphicsLayer {
+                    alpha = progress.coerceIn(0f, 1f)
+                    val scale = from + (1f - from) * progress
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .pane(Fill.surface, DialogShape)
                 // A tap on the pane is not a tap on the scrim behind it.
                 .pointerInput(Unit) { detectTapGestures { } }
         ) { body() }
@@ -120,7 +136,7 @@ private fun DialogLayer(onDismiss: () -> Unit, body: @Composable () -> Unit) {
 /**
  * A short, blocking question (Vision DesignSystem 2 Dialog): `radius-xl`, `space-6` padding, the
  * title, one field or one sentence, then the actions bottom-right — dismiss, then confirm. It is
- * glass over a blurred scrim; a tap outside or Back dismisses.
+ * a solid `surface` pane (`elev-3`) over the scrim; a tap outside or Back dismisses.
  *
  * The same slots as Material's AlertDialog, so call sites read alike.
  */
@@ -141,8 +157,7 @@ fun OxygenDialog(
                 Modifier
                     .padding(16.dp)
                     .widthIn(max = DialogWidth)
-                    .shadow(10.dp, DialogShape)
-                    .background(OrigamiAccents.colors.surface, DialogShape)
+                    .pane(Fill.surface, DialogShape)
             ) { body() }
         }
     }

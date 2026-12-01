@@ -25,7 +25,7 @@ import androidx.compose.material.icons.filled.FormatStrikethrough
 import androidx.compose.material.icons.filled.FormatUnderlined
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Widgets
-import com.origaminotes.app.ui.common.GlassDropdownMenu
+import com.origaminotes.app.ui.common.OxygenDropdownMenu
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -117,10 +117,9 @@ fun EditorToolbar(
                 active = state.size != EditorTextSize.NORMAL,
                 onClick = { sizeMenuOpen = true }
             )
-            GlassDropdownMenu(
+            OxygenDropdownMenu(
                 expanded = sizeMenuOpen,
-                onDismissRequest = { sizeMenuOpen = false },
-                solid = true
+                onDismissRequest = { sizeMenuOpen = false }
             ) {
                 EditorTextSize.entries.forEach { size ->
                     val isCurrent = size == state.size
@@ -248,7 +247,7 @@ private fun BoxScope.ColorPickerMenu(
     onDismiss: () -> Unit,
     onPick: (Color?) -> Unit
 ) {
-    GlassDropdownMenu(expanded = expanded, onDismissRequest = onDismiss, solid = true) {
+    OxygenDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
             text = {
                 Text(

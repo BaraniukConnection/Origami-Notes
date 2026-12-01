@@ -111,9 +111,6 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons.extended)
 
-    // Vision DesignSystem 2 glass: what floats over content blurs the content behind it.
-    implementation(libs.haze)
-
     // Home screen widgets, written in a Compose-style API. Each widget keeps what it was
     // pointed at in a preferences store of its own, hence DataStore here.
     implementation(libs.androidx.glance.appwidget)

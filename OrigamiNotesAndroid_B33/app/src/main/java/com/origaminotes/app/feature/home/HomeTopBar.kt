@@ -25,7 +25,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import com.origaminotes.app.ui.common.GlassDropdownMenu
+import com.origaminotes.app.ui.common.OxygenDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -293,7 +293,7 @@ private fun SortSelector(
             }
         }
 
-        GlassDropdownMenu(
+        OxygenDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false }
         ) {

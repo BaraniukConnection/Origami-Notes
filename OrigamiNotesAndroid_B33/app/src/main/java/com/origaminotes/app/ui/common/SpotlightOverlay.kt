@@ -1,7 +1,6 @@
 package com.origaminotes.app.ui.common
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,13 +22,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.origaminotes.app.ui.theme.OrigamiAccents
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeChild
+import com.origaminotes.app.ui.theme.OrigamiMotion
 
 /**
- * The `scrim` under a long-press menu or the create bubbles: it dims the screen a little and blurs
- * it by `scrim-blur`, so the content steps back without being lost. [cardBounds] — the card or row
+ * The `scrim` under a long-press menu, the create bubbles or a dialog: a plain dim layer (mobile
+ * apps have no blur), fading in on `spring-effects-slow`. [cardBounds] — the card or row
  * a long press landed on — is cut out and stays sharp, so it is clear what the menu acts on;
  * `Rect.Zero` covers everything. A tap anywhere on it dismisses.
  */
@@ -37,12 +34,10 @@ import dev.chrisbanes.haze.hazeChild
 fun SpotlightOverlay(cardBounds: Rect, onDismiss: () -> Unit) {
     val cornerPx = with(LocalDensity.current) { 12.dp.toPx() }
     val scrim = OrigamiAccents.colors.scrim
-    val source = LocalGlassSource.current
-    val blur = source != null && glassAvailable()
 
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
-    val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(200), label = "scrim")
+    val alpha by animateFloatAsState(if (visible) 1f else 0f, OrigamiMotion.effectsSlow(), label = "scrim")
 
     // The whole screen minus the spotlit card: what the scrim is allowed to cover.
     val holed = remember(cardBounds, cornerPx) {
@@ -61,22 +56,8 @@ fun SpotlightOverlay(cardBounds: Rect, onDismiss: () -> Unit) {
                 shape = holed
                 clip = true
             }
-            .then(
-                if (blur) {
-                    Modifier.hazeChild(
-                        state = source!!,
-                        style = HazeStyle(
-                            backgroundColor = OrigamiAccents.colors.bg,
-                            tint = HazeTint(scrim),
-                            blurRadius = ScrimBlur,
-                            noiseFactor = 0f
-                        )
-                    )
-                } else {
-                    // The layer's clip already leaves the card out.
-                    Modifier.drawBehind { drawRect(scrim) }
-                }
-            )
+            // The layer's clip already leaves the card out.
+            .drawBehind { drawRect(scrim) }
             .pointerInput(Unit) { detectTapGestures { onDismiss() } }
     )
 }

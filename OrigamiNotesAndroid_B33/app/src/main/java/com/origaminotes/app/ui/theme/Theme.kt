@@ -11,6 +11,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -44,7 +45,7 @@ object OrigamiAccents {
     val webLink: Color
         @Composable get() = colors.webLink
 
-    /** `on-accent`: on a solid or glass green fill — white in light, dark ink in dark. */
+    /** `on-accent`: on a green fill — white in light, dark ink in dark. */
     val onAccent: Color
         @Composable get() = colors.onAccent
 
@@ -62,7 +63,7 @@ object OrigamiAccents {
 
 /**
  * Bottom padding of scrolling content on phones, so the last item clears the island. Content
- * still scrolls UNDER the island: that is what its glass shows. (`bottom-inset`.)
+ * still scrolls under the island. (`bottom-inset`.)
  */
 val BottomBarInset = 140.dp
 
@@ -136,6 +137,7 @@ fun OrigamiNotesTheme(
 ) {
     val colors = if (darkTheme) DarkOxygenColors else LightOxygenColors
     val view = LocalView.current
+    val motion = remember(view.context) { OxygenMotion.from(view.context) }
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
@@ -150,7 +152,8 @@ fun OrigamiNotesTheme(
 
     CompositionLocalProvider(
         LocalIsDarkTheme provides darkTheme,
-        LocalOxygenColors provides colors
+        LocalOxygenColors provides colors,
+        LocalOxygenMotion provides motion
     ) {
         MaterialTheme(
             colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,

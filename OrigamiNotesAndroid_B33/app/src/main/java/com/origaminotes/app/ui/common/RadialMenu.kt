@@ -1,7 +1,9 @@
 package com.origaminotes.app.ui.common
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
+import com.origaminotes.app.ui.theme.OrigamiMotion
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +40,9 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+/** Between two discs leaving the finger. */
+private const val RADIAL_STAGGER_MS = 20L
+
 /** Distance of the radial buttons from their centre, and their size. */
 private val RadialRadius = 90.dp
 private val RadialButtonSize = 60.dp
@@ -50,15 +55,18 @@ class RadialAction(
     val icon: ImageVector,
     val label: String,
     val angle: Double,
-    val fill: GlassFill,
+    val fill: Color,
     val content: Color,
     val onClick: () -> Unit
 )
 
 /**
- * The ring of buttons a long press opens around [anchor]: 60dp glass discs, 90dp out. The whole
- * ring stays on the screen — the centre moves in from any edge the ring would cross, while the
- * pressed card stays lit where it is.
+ * The ring of buttons a long press opens around [anchor]: 60dp solid discs (`elev-2`), 90dp out.
+ * The whole ring stays on the screen — the centre moves in from any edge the ring would cross,
+ * while the pressed card stays lit where it is.
+ *
+ * The discs fly out of the touch point along their own angle, from 40%, in list order (Delete is
+ * first) 20ms apart, on `spring-lively`. With reduced motion they only fade in, in place.
  */
 @Composable
 fun RadialMenu(anchor: Offset, actions: List<RadialAction>) {
@@ -67,9 +75,14 @@ fun RadialMenu(anchor: Offset, actions: List<RadialAction>) {
     val halfButtonPx = with(density) { (RadialButtonSize / 2).toPx() }
     val reachPx = radiusPx + halfButtonPx + with(density) { 8.dp.toPx() }
 
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
-    val scale by animateFloatAsState(if (visible) 1f else 0f, tween(160), label = "radialScale")
+    val motion = OrigamiMotion
+    val progress = remember(actions.size) { List(actions.size) { Animatable(0f) } }
+    progress.forEachIndexed { index, anim ->
+        LaunchedEffect(anim) {
+            if (!motion.reduce) delay(index * RADIAL_STAGGER_MS)
+            anim.animateTo(1f, motion.lively())
+        }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val widthPx = with(density) { maxWidth.toPx() }
@@ -79,19 +92,29 @@ fun RadialMenu(anchor: Offset, actions: List<RadialAction>) {
             y = anchor.y.coerceIn(reachPx, (heightPx - reachPx).coerceAtLeast(reachPx))
         )
 
-        actions.forEach { action ->
+        actions.forEachIndexed { index, action ->
             val radians = Math.toRadians(action.angle)
-            val position = IntOffset(
-                x = (center.x + radiusPx * cos(radians) - halfButtonPx).roundToInt(),
-                y = (center.y + radiusPx * sin(radians) - halfButtonPx).roundToInt()
-            )
+            val anim = progress[index]
             IconButton(
                 onClick = action.onClick,
                 modifier = Modifier
-                    .offset { position }
-                    .scale(scale)
+                    .offset {
+                        // From the touch point out along the disc's own angle.
+                        val travel = if (motion.reduce) 1f else anim.value
+                        IntOffset(
+                            x = (center.x + radiusPx * travel * cos(radians) - halfButtonPx).roundToInt(),
+                            y = (center.y + radiusPx * travel * sin(radians) - halfButtonPx).roundToInt()
+                        )
+                    }
+                    .graphicsLayer {
+                        val p = anim.value
+                        alpha = p.coerceIn(0f, 1f)
+                        val from = motion.enterScale(0.4f)
+                        scaleX = from + (1f - from) * p
+                        scaleY = from + (1f - from) * p
+                    }
                     .size(RadialButtonSize)
-                    .glass(action.fill, CircleShape)
+                    .pane(action.fill, CircleShape, Elevation.Two)
             ) {
                 Icon(action.icon, contentDescription = action.label, tint = action.content, modifier = Modifier.size(26.dp))
             }
@@ -114,7 +137,7 @@ fun NoteRadialMenu(
     onMove: () -> Unit,
     onResize: () -> Unit
 ) {
-    val neutral = Glass.radialNeutral
+    val neutral = Fill.radialNeutral
     val onNeutral = radialNeutralContent
     RadialMenu(
         anchor = anchor,
@@ -125,7 +148,7 @@ fun NoteRadialMenu(
                     icon = if (isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
                     label = if (isPinned) "Unpin" else "Pin",
                     angle = 315.0,
-                    fill = Glass.attention,
+                    fill = Fill.attention,
                     content = OrigamiAccents.colors.onAttention,
                     onClick = onPin
                 )
@@ -146,12 +169,12 @@ fun RenameDeleteRadialMenu(anchor: Offset, onRename: () -> Unit, onDelete: () ->
         anchor = anchor,
         actions = listOf(
             deleteAction(onDelete),
-            RadialAction(Icons.Default.Edit, "Rename", 315.0, Glass.accent, OrigamiAccents.onAccent, onRename)
+            RadialAction(Icons.Default.Edit, "Rename", 315.0, Fill.accent, OrigamiAccents.onAccent, onRename)
         )
     )
 }
 
-/** Delete: always `glass-danger`, always up-left, so muscle memory works in every app. */
+/** Delete: always `danger`, always up-left, so muscle memory works in every app. */
 @Composable
 private fun deleteAction(onDelete: () -> Unit) =
-    RadialAction(Icons.Default.Delete, "Delete", 225.0, Glass.danger, OrigamiAccents.colors.onDanger, onDelete)
+    RadialAction(Icons.Default.Delete, "Delete", 225.0, Fill.danger, OrigamiAccents.colors.onDanger, onDelete)

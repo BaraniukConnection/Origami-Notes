@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,14 +25,19 @@ import com.origaminotes.app.feature.branches.BranchesPane
 import com.origaminotes.app.feature.dashboard.NoteGrid
 import com.origaminotes.app.feature.dashboard.NoteTypeBubbles
 import com.origaminotes.app.feature.dashboard.PinArrangement
-import com.origaminotes.app.ui.common.LocalGlassSource
 import com.origaminotes.app.ui.common.NewFolderDialog
 import com.origaminotes.app.ui.common.SpotlightOverlay
 import com.origaminotes.app.ui.theme.IslandLift
 import com.origaminotes.core.model.Folder
 import com.origaminotes.core.model.NoteType
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.haze
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.origaminotes.app.ui.theme.OrigamiMotion
 
 /**
  * The main screen: the Dashboard of note cards and the Branches tree of folders, under one top bar
@@ -56,8 +60,24 @@ fun HomeScreen(
     val assign = remember { AssignSession() }
     val arrange = remember { ArrangeSession() }
     val overlays = remember { HomeOverlayState() }
-    // What the glass on this screen — the island, the bubbles, the long-press ring — blurs.
-    val glassSource = remember { HazeState() }
+    // The island slides away while the content scrolls toward its end and returns on the first
+    // scroll back (`spring-spatial`). Never during a session: Cancel / Accept must stay in reach.
+    var islandHidden by remember { mutableStateOf(false) }
+    val islandScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (consumed.y < -1f) islandHidden = true else if (consumed.y > 1f) islandHidden = false
+                return Offset.Zero
+            }
+        }
+    }
+    val sessionOpen = assign.isActive || arrange.isActive
+    LaunchedEffect(tab, sessionOpen, showTypeBubbles) { islandHidden = false }
+    val islandDrop by animateDpAsState(
+        if (islandHidden && !sessionOpen && !showTypeBubbles) IslandLift + IslandHeight + 16.dp else 0.dp,
+        OrigamiMotion.spatial(),
+        label = "islandDrop"
+    )
     val allFolders by viewModel.allFolders.collectAsState()
 
     // A new note goes into the folder the Dashboard is showing.
@@ -78,11 +98,8 @@ fun HomeScreen(
         )
     }
 
-    CompositionLocalProvider(LocalGlassSource provides glassSource) {
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
-            // The whole page is the glass's backdrop: the cards scroll under the island.
-            modifier = Modifier.haze(glassSource),
             topBar = {
                 val uiState by viewModel.uiState.collectAsState()
                 val settings by viewModel.settings.collectAsState()
@@ -102,7 +119,13 @@ fun HomeScreen(
             },
             containerColor = MaterialTheme.colorScheme.background
         ) { paddingValues ->
-            Box(modifier = Modifier.padding(paddingValues).fillMaxSize().padding(horizontal = 16.dp)) {
+            Box(
+                modifier = Modifier
+                    .padding(paddingValues)
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp)
+                    .nestedScroll(islandScroll)
+            ) {
                 when (tab) {
                     HomeTab.DASHBOARD -> DashboardTab(viewModel, arrange, overlays, onNoteClick)
                     HomeTab.BRANCHES -> BranchesTab(
@@ -132,6 +155,7 @@ fun HomeScreen(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(bottom = IslandLift, start = 16.dp, end = 16.dp)
+                .offset(y = islandDrop)
                 // Under an open long-press menu the island shows but does not answer.
                 .then(if (overlays.menuOpen(arrange)) Modifier.blockTouches() else Modifier),
             contentAlignment = Alignment.Center
@@ -157,6 +181,7 @@ fun HomeScreen(
                 )
                 else -> IslandBottomBar(
                     tab = tab,
+                    bubblesOpen = showTypeBubbles,
                     onTabSelected = { tab = it },
                     onAddClick = {
                         if (tab == HomeTab.BRANCHES) showNewFolderDialog = true else addNote(NoteType.DEFAULT)
@@ -182,7 +207,6 @@ fun HomeScreen(
         }
 
         HomeOverlays(overlays, arrange, viewModel, allFolders)
-    }
     }
 }
 

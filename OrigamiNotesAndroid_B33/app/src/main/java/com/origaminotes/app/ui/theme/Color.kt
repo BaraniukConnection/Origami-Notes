@@ -4,7 +4,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 /**
- * Vision DesignSystem 2 — Frosted Apple, build 0.18: every colour token, one value per theme.
+ * Vision DesignSystem 2 — SourApple, build 0.18: the colour tokens a mobile app uses, one value per
+ * theme. The `glass-*` fills are for frosted contexts (desktop, the launcher, web) and are left out:
+ * mobile apps stay solid.
  *
  * The names are the design system's (`ink-muted` → [inkMuted]); the values are copied from its
  * `tokens.json` and change only when it does. Screens never write a hex of their own: they read
@@ -15,7 +17,7 @@ data class OxygenColors(
     // ── Grounds and text ────────────────────────────────────────────────────
     /** The ground of every screen. Status and navigation bars match it. */
     val bg: Color,
-    /** Things resting ON the ground: cards, bars, sheets. What floats over content is glass. */
+    /** Things resting ON the ground: cards, bars, sheets. What floats over content is a solid pane with a shadow. */
     val surface: Color,
     /** Quiet controls: idle chips, round icon buttons, search, selected rows. */
     val surfaceVariant: Color,
@@ -27,7 +29,7 @@ data class OxygenColors(
     // ── Accent: Oxygen green ────────────────────────────────────────────────
     /** A FILL: primary button, selected chip, switch-on, checkbox. Never alone to carry a state. */
     val accent: Color,
-    /** On [accent] and [glassAccent]: white in light (flagged, 1.8:1 — keep labels bold), dark ink in dark. */
+    /** On [accent]: white in light (flagged, 1.8:1 — keep labels bold), dark ink in dark. */
     val onAccent: Color,
     /** Green as a foreground: links, active icons, focus, dialog titles, tree icons. */
     val accentInk: Color,
@@ -57,13 +59,6 @@ data class OxygenColors(
     // ── Overlays ────────────────────────────────────────────────────────────
     /** Behind dialogs, the radial menu and the bubbles. Light, because it also blurs. */
     val scrim: Color,
-    /** Frosted glass (50% fill over a 25dp blur) for everything that floats over content. */
-    val glassSurface: Color,
-    val glassAccent: Color,
-    val glassAccentSoft: Color,
-    val glassTool: Color,
-    val glassDanger: Color,
-    val glassAttention: Color,
 
     // ── Not a design-system token ───────────────────────────────────────────
     /** Web links read blue, apart from note links ([accentInk]). An Origami decision. */
@@ -95,13 +90,7 @@ val LightOxygenColors = OxygenColors(
     toolIcon = Color(0xFFBFD9CE),
     toolActive = Color(0xFF2C5E4C),
     toolDivider = Color(0xFF2A4C40),
-    scrim = Color(0x2910221C),
-    glassSurface = Color(0x80FFFFFF),
-    glassAccent = Color(0x805DD4A7),
-    glassAccentSoft = Color(0x4D5DD4A7),
-    glassTool = Color(0x8016332A),
-    glassDanger = Color(0x80DC2626),
-    glassAttention = Color(0x80F59E0B),
+    scrim = Color(0x6610221C),
     webLink = Color(0xFF1D6FD8)
 )
 
@@ -127,13 +116,7 @@ val DarkOxygenColors = OxygenColors(
     toolIcon = Color(0xFFBFD9CE),
     toolActive = Color(0xFF2C5E4C),
     toolDivider = Color(0xFF2A4C40),
-    scrim = Color(0x4D000000),
-    glassSurface = Color(0x80172C25),
-    glassAccent = Color(0x805DD4A7),
-    glassAccentSoft = Color(0x335DD4A7),
-    glassTool = Color(0x8016332A),
-    glassDanger = Color(0x80DC2626),
-    glassAttention = Color(0x80F59E0B),
+    scrim = Color(0x8C000000),
     webLink = Color(0xFF6CB4FF)
 )
 
