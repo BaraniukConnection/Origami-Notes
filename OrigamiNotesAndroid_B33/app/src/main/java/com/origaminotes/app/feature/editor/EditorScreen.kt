@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mohamedrejeb.richeditor.model.RichTextState
 import androidx.compose.foundation.background
 import com.origaminotes.app.feature.board.BoardEditor
+import com.origaminotes.app.ui.common.noteBounds
 import com.origaminotes.app.feature.draw.DrawingEditor
 import com.origaminotes.app.feature.editor.tasks.TaskCardLinks
 import com.origaminotes.core.model.NoteBody
@@ -82,11 +83,14 @@ fun EditorScreen(
     LaunchedEffect(viewModel) { viewModel.open() }
     DisposableEffect(viewModel) { onDispose { viewModel.close() } }
 
-    when {
-        !viewModel.typeKnown -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
-        viewModel.noteType.body == NoteBody.DRAWING -> DrawingEditor(viewModel, onNavigateBack)
-        viewModel.noteType.body == NoteBody.BOARD -> BoardEditor(viewModel, onNavigateBack, onOpenNote)
-        else -> WritingEditor(viewModel, onNavigateBack, onOpenNote)
+    // The whole editor is the note's card grown to full screen (see noteBounds).
+    Box(Modifier.fillMaxSize().noteBounds(viewModel.linkExcludedNoteId)) {
+        when {
+            !viewModel.typeKnown -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+            viewModel.noteType.body == NoteBody.DRAWING -> DrawingEditor(viewModel, onNavigateBack)
+            viewModel.noteType.body == NoteBody.BOARD -> BoardEditor(viewModel, onNavigateBack, onOpenNote)
+            else -> WritingEditor(viewModel, onNavigateBack, onOpenNote)
+        }
     }
 }
 

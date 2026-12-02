@@ -31,7 +31,13 @@ import com.origaminotes.app.ui.common.SpotlightOverlay
 import com.origaminotes.app.ui.theme.IslandLift
 import com.origaminotes.core.model.Folder
 import com.origaminotes.core.model.NoteType
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.geometry.Offset
@@ -71,6 +77,7 @@ fun HomeScreen(
             }
         }
     }
+    val motion = OrigamiMotion
     val sessionOpen = arrange.isActive
     LaunchedEffect(tab, sessionOpen, showTypeBubbles) { islandHidden = false }
     val islandDrop by animateDpAsState(
@@ -135,17 +142,29 @@ fun HomeScreen(
                     .padding(horizontal = 16.dp)
                     .nestedScroll(islandScroll)
             ) {
-                when (tab) {
-                    HomeTab.DASHBOARD -> DashboardTab(viewModel, arrange, overlays, onNoteClick, scrollToTop)
-                    HomeTab.BRANCHES -> BranchesTab(
-                        viewModel = viewModel,
-                        overlays = overlays,
-                        onNoteClick = onNoteClick,
-                        onOpenFolder = { folder ->
-                            viewModel.selectFolder(folder)
-                            tab = HomeTab.DASHBOARD
-                        }
-                    )
+                // Notes and Branches sit side by side: switching slides from one to the other.
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = {
+                        val towards = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                        if (motion.reduce) fadeIn(motion.effects()) togetherWith fadeOut(motion.effects())
+                        else (slideInHorizontally(motion.spatial()) { it * towards } + fadeIn(motion.effects())) togetherWith
+                            (slideOutHorizontally(motion.spatial()) { -it * towards } + fadeOut(motion.effects()))
+                    },
+                    label = "homeTab"
+                ) { shown ->
+                    when (shown) {
+                        HomeTab.DASHBOARD -> DashboardTab(viewModel, arrange, overlays, onNoteClick, scrollToTop)
+                        HomeTab.BRANCHES -> BranchesTab(
+                            viewModel = viewModel,
+                            overlays = overlays,
+                            onNoteClick = onNoteClick,
+                            onOpenFolder = { folder ->
+                                viewModel.selectFolder(folder)
+                                tab = HomeTab.DASHBOARD
+                            }
+                        )
+                    }
                 }
             }
         }

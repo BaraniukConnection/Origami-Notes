@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.mohamedrejeb.richeditor.model.RichTextState
 import com.mohamedrejeb.richeditor.ui.material3.RichText
 import com.origaminotes.app.ui.common.TaskPanel
+import com.origaminotes.app.ui.common.noteBounds
 import com.origaminotes.app.ui.common.rectInRoot
 import com.origaminotes.app.ui.common.rememberLinkColors
 import com.origaminotes.app.ui.theme.OrigamiAccents
@@ -85,6 +86,8 @@ fun NoteCard(
 
     Card(
         modifier = modifier
+            // Opening the note grows this card into the editor (and closing shrinks it back).
+            .noteBounds(note.id)
             .fillMaxWidth()
             .then(if (height != null) Modifier.height(height) else Modifier)
             .onGloballyPositioned { cardBoundsInRoot = it.rectInRoot() }

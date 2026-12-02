@@ -1,6 +1,11 @@
 package com.origaminotes.app.feature.home
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.origaminotes.app.ui.common.collectFullPressAsState
+import com.origaminotes.app.ui.theme.OrigamiMotion
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -231,13 +236,26 @@ private fun FolderChip(
     val c = OrigamiAccents.colors
     val haptics = LocalHapticFeedback.current
     var bounds by remember { mutableStateOf(Rect.Zero) }
-    val shape = RoundedCornerShape(50)
+    // Pressed, a chip does what the island's tab pills do: it widens a little and squares off,
+    // on the same springs, and a quick tap plays the whole of it.
+    val motion = OrigamiMotion
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectFullPressAsState()
+    val corner by animateDpAsState(
+        if (pressed) ChipPressedCorner else ChipCorner,
+        if (pressed) motion.spatialFast() else motion.spatial(),
+        label = "chipCorner"
+    )
+    val sidePadding by animateDpAsState(if (pressed) 18.dp else 14.dp, motion.livelyFast(), label = "chipWidth")
+    val shape = RoundedCornerShape(corner)
     Row(
         modifier = Modifier
             .onGloballyPositioned { bounds = it.boundsInRoot() }
             .clip(shape)
             .background(if (selected) c.accent else c.surfaceVariant, shape)
             .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
                 role = Role.Button,
                 onClick = onClick,
                 onLongClick = onLongPress?.let { open ->
@@ -247,7 +265,7 @@ private fun FolderChip(
                     }
                 }
             )
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = sidePadding, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -260,6 +278,10 @@ private fun FolderChip(
         )
     }
 }
+
+/** A chip at rest is a full pill (its height is 36); pressed, it squares to `radius-md`. */
+private val ChipCorner = 18.dp
+private val ChipPressedCorner = 10.dp
 
 /**
  * Sort control living under the Settings button.

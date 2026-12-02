@@ -1,6 +1,13 @@
 package com.origaminotes.app.feature.home
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
@@ -8,7 +15,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -47,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.origaminotes.app.ui.common.Elevation
 import com.origaminotes.app.ui.common.Fill
+import com.origaminotes.app.ui.common.collectFullPressAsState
 import com.origaminotes.app.ui.common.pane
 import com.origaminotes.app.ui.theme.OrigamiAccents
 import com.origaminotes.app.ui.theme.OrigamiMotion
@@ -118,8 +125,8 @@ internal fun IslandBottomBar(
 ) {
     val leftPress = remember { MutableInteractionSource() }
     val rightPress = remember { MutableInteractionSource() }
-    val leftPressed by leftPress.collectIsPressedAsState()
-    val rightPressed by rightPress.collectIsPressedAsState()
+    val leftPressed by leftPress.collectFullPressAsState()
+    val rightPressed by rightPress.collectFullPressAsState()
     val grow = IslandSize.TabPillPressed - IslandSize.TabPill
 
     IslandRow {
@@ -252,7 +259,7 @@ private fun CreateDisc(
 ) {
     val motion = OrigamiMotion
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val pressed by interaction.collectFullPressAsState()
     val corner by animateDpAsState(
         if (pressed || open) IslandSize.PressedDiscCorner else IslandSize.CreateDisc / 2,
         motion.livelyFast(),
@@ -273,13 +280,41 @@ private fun CreateDisc(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            icon,
-            contentDescription = label,
-            tint = OrigamiAccents.onAccent,
-            modifier = Modifier.size(IslandSize.CreateIcon).rotate(turn)
-        )
+        // + and the new-folder icon hand over to each other: the old one swells a touch and
+        // shrinks away, then the new one grows in.
+        AnimatedContent(
+            targetState = icon,
+            transitionSpec = {
+                if (motion.reduce) fadeIn(motion.effects()) togetherWith fadeOut(motion.effects())
+                else scaleIn(IconIn, initialScale = 0f) togetherWith scaleOut(IconOut, targetScale = 0f)
+            },
+            label = "discIcon"
+        ) { shown ->
+            Icon(
+                shown,
+                contentDescription = label,
+                tint = OrigamiAccents.onAccent,
+                modifier = Modifier.size(IslandSize.CreateIcon).rotate(turn)
+            )
+        }
     }
+}
+
+/** The outgoing disc icon: a small swell, then gone. Absolute scale values. */
+private val IconOut = keyframes<Float> {
+    durationMillis = 200
+    1f at 0
+    1.18f at 80
+    0f at 200
+}
+
+/** The incoming one waits for the swell, then grows in with one soft overshoot. */
+private val IconIn = keyframes<Float> {
+    durationMillis = 420
+    0f at 0
+    0f at 160
+    1.12f at 330
+    1f at 420
 }
 
 /** A labelled pill of the island: an icon and a Title Case verb in the `button` style. */
