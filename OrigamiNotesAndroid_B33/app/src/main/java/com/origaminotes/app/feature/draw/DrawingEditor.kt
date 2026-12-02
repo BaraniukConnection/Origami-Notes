@@ -15,6 +15,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -256,7 +267,16 @@ private fun DrawingScreen(viewModel: EditorViewModel, session: DrawingSession, o
     }
 
     Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Column(Modifier.fillMaxSize()) {
+        // The page lies on the board, under every pane; the name row floats over it.
+            Page(
+                session = session,
+                tool = tool,
+                figure = figure,
+                color = color,
+                alpha = alpha,
+                width = if (tool == DrawTool.ERASER) eraserWidth else penWidth,
+                modifier = Modifier.fillMaxSize()
+            )
             CanvasTopBar(
                 title = viewModel.title,
                 onTitleChange = { viewModel.title = it },
@@ -266,16 +286,7 @@ private fun DrawingScreen(viewModel: EditorViewModel, session: DrawingSession, o
                 onDelete = { viewModel.delete(); onNavigateBack() },
                 onBack = ::leave
             )
-            Page(
-                session = session,
-                tool = tool,
-                figure = figure,
-                color = color,
-                alpha = alpha,
-                width = if (tool == DrawTool.ERASER) eraserWidth else penWidth,
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
-            )
-        }
+
 
         // ── Tools, left ─────────────────────────────────────────────────────
         ToolPill(vertical = true, modifier = Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 84.dp)) {
@@ -399,66 +410,39 @@ private fun Page(
     val currentAlpha by rememberUpdatedState(alpha)
     val currentWidth by rememberUpdatedState(width)
     val lineColor = OrigamiAccents.colors.line
+    /** Where two fingers have moved and zoomed the page, from where it first fits. */
+    var pan by remember(session) { mutableStateOf(Offset.Zero) }
+    var zoom by remember(session) { mutableFloatStateOf(1f) }
 
-    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier) {
+        val density = LocalDensity.current
+        // The page first fits the room under the name row and between the side tools, centred.
+        val room = with(density) {
+            androidx.compose.ui.geometry.Rect(
+                PageSide.toPx(), PageTop.toPx(), constraints.maxWidth - PageSide.toPx(), constraints.maxHeight - PageBottom.toPx()
+            )
+        }
         val aspect = drawing.width.toFloat() / drawing.height
+        val fitW = minOf(room.width, room.height * aspect)
+        val fitH = fitW / aspect
+        val fit = androidx.compose.ui.geometry.Rect(Offset(room.center.x - fitW / 2, room.center.y - fitH / 2), Size(fitW, fitH))
+        val currentFit by rememberUpdatedState(fit)
+
+        Canvas(Modifier.fillMaxSize()) { drawDots(pan, zoom, lineColor) }
         Box(
             Modifier
-                .aspectRatio(aspect, matchHeightConstraintsFirst = maxWidth / maxHeight > aspect)
+                .offset { IntOffset(fit.left.roundToInt(), fit.top.roundToInt()) }
+                .size(with(density) { fitW.toDp() }, with(density) { fitH.toDp() })
+                .graphicsLayer {
+                    translationX = pan.x
+                    translationY = pan.y
+                    scaleX = zoom
+                    scaleY = zoom
+                }
                 .pane(Color(DrawingRenderer.PAPER), RoundedCornerShape(4.dp))
                 .border(1.dp, lineColor, RoundedCornerShape(4.dp))
         ) {
-            Canvas(
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(session) {
-                        awaitEachGesture {
-                            val scale = size.width.toFloat() / session.drawing.width
-                            fun page(o: Offset) = Offset(o.x / scale, o.y / scale)
-                            val down = awaitFirstDown()
-                            val start = page(down.position)
-                            if (currentTool == DrawTool.FILL) {
-                                if (waitForUpOrCancellation() != null) {
-                                    session.addOp(DrawOp.Fill(start.x.roundToInt(), start.y.roundToInt(), currentColor, currentAlpha))
-                                }
-                                return@awaitEachGesture
-                            }
-                            down.consume()
-                            live.clear(); live.add(start.x); live.add(start.y)
-                            val eraseBitmap = session.bitmaps[session.activeLayer.id]
-                            val eraseCanvas = eraseBitmap?.let { AndroidCanvas(it) }
-                            val erasePaint = DrawingRenderer.strokePaint(0, currentWidth, 1f, erase = true)
-                            var last = start
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-                                change.consume()
-                                val p = page(change.position)
-                                if (currentTool == DrawTool.FIGURE) {
-                                    if (live.size >= 4) { live[2] = p.x; live[3] = p.y } else { live.add(p.x); live.add(p.y) }
-                                } else if (hypot(p.x - last.x, p.y - last.y) >= 2f) {
-                                    if (currentTool == DrawTool.ERASER && eraseCanvas != null) {
-                                        eraseCanvas.drawLine(last.x, last.y, p.x, p.y, erasePaint)
-                                        session.frame++
-                                    }
-                                    live.add(p.x); live.add(p.y)
-                                    last = p
-                                }
-                                liveFrame++
-                            }
-                            val points = live.toList()
-                            live.clear()
-                            when (currentTool) {
-                                DrawTool.FIGURE -> if (points.size >= 4) session.addOp(
-                                    DrawOp.Shape(currentFigure, currentColor, currentWidth, currentAlpha, points[0], points[1], points[2], points[3])
-                                )
-                                DrawTool.ERASER -> session.addOp(DrawOp.Stroke(0, currentWidth, 1f, erase = true, points = points))
-                                else -> session.addOp(DrawOp.Stroke(currentColor, currentWidth, currentAlpha, erase = false, points = points))
-                            }
-                        }
-                    }
-            ) {
+            Canvas(Modifier.fillMaxSize()) {
                 // Read so the page draws again when a bitmap or the live line changes.
                 session.frame; liveFrame
                 val scale = size.width / drawing.width
@@ -489,7 +473,117 @@ private fun Page(
                 }
             }
         }
+
+        // One finger draws on the page, two move and zoom it. The gestures are the board's, not
+        // the page's, so drawing can start beside the page and the page can be grabbed anywhere.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(session) {
+                    val slop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val f = currentFit
+                        /** Screen → page units: undo the pan and zoom (about the page's centre), then the fit. */
+                        fun page(o: Offset): Offset {
+                            val cx = f.center.x + pan.x
+                            val cy = f.center.y + pan.y
+                            val k = session.drawing.width / f.width
+                            return Offset(((o.x - cx) / zoom + f.width / 2) * k, ((o.y - cy) / zoom + f.height / 2) * k)
+                        }
+                        val down = awaitFirstDown()
+                        val t = currentTool
+                        val start = page(down.position)
+                        var moved = false
+                        var multi = false
+                        var total = Offset.Zero
+                        live.clear(); live.add(start.x); live.add(start.y)
+                        val eraseBitmap = if (t == DrawTool.ERASER) session.bitmaps[session.activeLayer.id] else null
+                        val eraseCanvas = eraseBitmap?.let { AndroidCanvas(it) }
+                        val erasePaint = DrawingRenderer.strokePaint(0, currentWidth, 1f, erase = true)
+                        var last = start
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) break
+                            if (pressed.size >= 2) {
+                                if (!multi) {
+                                    multi = true
+                                    // A second finger turns the gesture into moving the page: the
+                                    // line so far is dropped (the eraser keeps what it took).
+                                    if (t == DrawTool.ERASER && live.size >= 4) {
+                                        session.addOp(DrawOp.Stroke(0, currentWidth, 1f, erase = true, points = live.toList()))
+                                    }
+                                    live.clear(); liveFrame++
+                                }
+                                val centroid = event.calculateCentroid()
+                                val factor = event.calculateZoom()
+                                val next = (zoom * factor).coerceIn(MinZoom, MaxZoom)
+                                val applied = next / zoom
+                                // Zoom about the fingers: the point under them stays put.
+                                val pageCentre = f.center + pan
+                                pan += (centroid - pageCentre) * (1 - applied) + event.calculatePan()
+                                zoom = next
+                                event.changes.forEach { it.consume() }
+                                continue
+                            }
+                            if (multi) continue
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            total += change.positionChange()
+                            if (total.getDistance() > slop) moved = true
+                            change.consume()
+                            if (t == DrawTool.FILL) continue
+                            val p = page(change.position)
+                            if (t == DrawTool.FIGURE) {
+                                if (live.size >= 4) { live[2] = p.x; live[3] = p.y } else { live.add(p.x); live.add(p.y) }
+                            } else if (hypot(p.x - last.x, p.y - last.y) >= 2f) {
+                                if (eraseCanvas != null) {
+                                    eraseCanvas.drawLine(last.x, last.y, p.x, p.y, erasePaint)
+                                    session.frame++
+                                }
+                                live.add(p.x); live.add(p.y)
+                                last = p
+                            }
+                            liveFrame++
+                        }
+                        val points = live.toList()
+                        live.clear(); liveFrame++
+                        if (multi) return@awaitEachGesture
+                        when (t) {
+                            DrawTool.FILL -> if (!moved && start.x in 0f..session.drawing.width.toFloat() && start.y in 0f..session.drawing.height.toFloat()) {
+                                session.addOp(DrawOp.Fill(start.x.roundToInt(), start.y.roundToInt(), currentColor, currentAlpha))
+                            }
+                            DrawTool.FIGURE -> if (points.size >= 4) session.addOp(
+                                DrawOp.Shape(currentFigure, currentColor, currentWidth, currentAlpha, points[0], points[1], points[2], points[3])
+                            )
+                            DrawTool.ERASER -> session.addOp(DrawOp.Stroke(0, currentWidth, 1f, erase = true, points = points))
+                            else -> session.addOp(DrawOp.Stroke(currentColor, currentWidth, currentAlpha, erase = false, points = points))
+                        }
+                    }
+                }
+        )
     }
+}
+
+/** Room kept clear around the page when it first fits: the name row above, the tool pills aside. */
+private val PageTop = 76.dp
+private val PageSide = 12.dp
+private val PageBottom = 12.dp
+private const val MinZoom = 0.5f
+private const val MaxZoom = 6f
+
+/** The board's dots, travelling with the page. */
+private fun DrawScope.drawDots(pan: Offset, zoom: Float, color: Color) {
+    val step = 24f * density * (if (zoom < 0.75f) 2f else 1f) * zoom.coerceIn(0.75f, 1.5f)
+    val ox = ((pan.x % step) + step) % step
+    val oy = ((pan.y % step) + step) % step
+    val points = ArrayList<Offset>()
+    var y = oy
+    while (y < size.height) {
+        var x = ox
+        while (x < size.width) { points.add(Offset(x, y)); x += step }
+        y += step
+    }
+    drawPoints(points, PointMode.Points, color, strokeWidth = 2f * density, cap = StrokeCap.Round)
 }
 
 /** The "<" tab on the right edge that slides the layers out. */

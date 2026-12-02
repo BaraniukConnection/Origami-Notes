@@ -120,13 +120,21 @@ internal fun TaskPanelGrid(
                 onToggleDone = { onToggleDone(task) },
                 modifier = Modifier
                     .fillMaxSize()
+                    // The long press belongs to the drag below; here it only stops the tap. It must
+                    // sit outside the drag: inner handlers see a move first, and a long click that
+                    // has fired swallows every move after it — the drag never started.
+                    .combinedClickable(onClick = { onEdit(task, bounds) }, onLongClick = {})
                     .pointerInput(task.id) {
                         val slop = viewConfiguration.touchSlop
                         var travel = Offset.Zero
                         var moved = false
+                        // Where the finger went down, on screen. The tile itself moves as the others
+                        // make way, so its bounds cannot be the reference for the rest of the drag.
+                        var origin = Offset.Zero
                         detectDragGesturesAfterLongPress(
                             onDragStart = { local ->
                                 travel = Offset.Zero
+                                origin = bounds.topLeft + local
                                 moved = false
                                 grab = local
                                 finger = bounds.topLeft + local
@@ -141,7 +149,7 @@ internal fun TaskPanelGrid(
                                     draggingId = task.id
                                 }
                                 if (moved) {
-                                    finger = bounds.topLeft + grab + travel
+                                    finger = origin + travel
                                     retarget()
                                 }
                             },
@@ -151,8 +159,6 @@ internal fun TaskPanelGrid(
                             onDragCancel = { draggingId = null; lastSwap[0] = null }
                         )
                     }
-                    // The long press belongs to the drag above; here it only stops the tap.
-                    .combinedClickable(onClick = { onEdit(task, bounds) }, onLongClick = {})
             )
             OxygenDropdownMenu(expanded = sizeMenuFor == task.id, onDismissRequest = { sizeMenuFor = null }) {
                 TaskTileSize.entries.forEach { option ->
