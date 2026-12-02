@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.origaminotes.app.feature.editor.blocks.LinkPreviewFetcher
 import com.origaminotes.app.navigation.Routes
 import com.origaminotes.app.ui.common.launchLogged
 import com.origaminotes.core.data.AppSettings
@@ -167,6 +168,41 @@ class EditorViewModel(
         blocks.clear()
         // Renumbered from the list the view handed back, so order always matches what is on screen.
         blocks.addAll(tasks.mapIndexed { i, task -> task.copy(order = i) })
+    }
+
+    /**
+     * The body after an insert went in or came out: [next] is built by the screen from its live
+     * text (see NoteInserts), so it replaces the blocks whole.
+     */
+    fun replaceBlocks(next: List<NoteBlock>) {
+        blocks.clear()
+        blocks.addAll(next)
+    }
+
+    /** An insert edited in place (a quote's text, a table cell). */
+    fun updateBlock(block: NoteBlock) {
+        val at = blocks.indexOfFirst { it.id == block.id }
+        if (at >= 0) blocks[at] = block
+    }
+
+    /** Link cards whose preview is still being fetched: they show that they are loading. */
+    val fetchingLinks = mutableStateListOf<String>()
+
+    /**
+     * Fetches [card]'s preview once — its title and picture — into [dir]. Runs on past the
+     * screen: if the note was closed meanwhile, the card is patched into the stored note.
+     */
+    fun fetchLinkPreview(card: NoteBlock.LinkCard, dir: java.io.File) {
+        fetchingLinks.add(card.id)
+        appScope.launchLogged("fetch link preview", Dispatchers.Main.immediate) {
+            try {
+                val done = LinkPreviewFetcher.fetch(card, dir) ?: return@launchLogged
+                updateBlock(done)
+                (stored?.id ?: noteId)?.let { id -> notes.patchBlock(id, done) }
+            } finally {
+                fetchingLinks.remove(card.id)
+            }
+        }
     }
 
     /**

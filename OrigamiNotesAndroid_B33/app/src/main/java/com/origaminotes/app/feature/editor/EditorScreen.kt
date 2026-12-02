@@ -1,5 +1,20 @@
 package com.origaminotes.app.feature.editor
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalContext
+import com.origaminotes.app.feature.editor.blocks.InsertActions
+import com.origaminotes.app.feature.editor.blocks.InsertBlockView
+import com.origaminotes.app.feature.editor.blocks.InsertKind
+import com.origaminotes.app.feature.editor.blocks.LinkPreviewFetcher
+import com.origaminotes.app.feature.editor.blocks.MediaFiles
+import com.origaminotes.app.feature.editor.blocks.VoiceRecorderDialog
+import com.origaminotes.core.logic.LinkPreviews
+import com.origaminotes.core.logic.NoteInserts
+import com.origaminotes.core.model.MediaKind
 import androidx.compose.foundation.interaction.MutableInteractionSource
 
 import androidx.compose.foundation.clickable
@@ -144,6 +159,64 @@ private fun WritingEditor(
         if (noteTarget != null) onOpenNote(noteTarget) else uriHandler.openUri(url)
     }
 
+    // ── Inserts ─────────────────────────────────────────────────────────────
+    val context = LocalContext.current
+    var showLinkCardDialog by remember { mutableStateOf(false) }
+    var showRecorder by remember { mutableStateOf(false) }
+    // Where the caret was when Insert was opened: a file picker or a dialog takes the focus away.
+    var insertAt by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var pendingMediaKind by remember { mutableStateOf<MediaKind?>(null) }
+    val linkPreviewDir = remember { LinkPreviewFetcher.folder(context.filesDir) }
+
+    /** [block] goes in at the caret kept in [insertAt] (or at the end), splitting the text there. */
+    fun place(block: NoteBlock) {
+        val cut = insertAt
+        insertAt = null
+        val current = textStates.snapshot(viewModel.blocks)
+        viewModel.replaceBlocks(NoteInserts.place(current, cut?.first, cut?.second.orEmpty(), cut?.third.orEmpty(), block))
+        textStates.focusedId = null
+    }
+
+    fun removeInsert(block: NoteBlock) {
+        if (block is NoteBlock.LinkCard) block.image?.let { java.io.File(linkPreviewDir, it).delete() }
+        viewModel.replaceBlocks(NoteInserts.remove(textStates.snapshot(viewModel.blocks), block.id))
+    }
+
+    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val kind = pendingMediaKind
+        if (uri != null && kind != null) {
+            MediaFiles.keepAccess(context, uri)
+            place(NoteBlock.Media(kind = kind, uri = uri.toString(), name = MediaFiles.displayName(context, uri)))
+        } else insertAt = null
+    }
+    val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) showRecorder = true else insertAt = null
+    }
+
+    fun startInsert(kind: InsertKind) {
+        insertAt = textStates.splitFocused()
+        when (kind) {
+            InsertKind.QUOTE -> place(NoteBlock.Quote())
+            InsertKind.CODE -> place(NoteBlock.Code())
+            InsertKind.TABLE -> place(NoteBlock.Table())
+            InsertKind.LINK -> showLinkCardDialog = true
+            InsertKind.PHOTO -> { pendingMediaKind = MediaKind.IMAGE; pickMedia.launch(arrayOf("image/*")) }
+            InsertKind.VIDEO -> { pendingMediaKind = MediaKind.VIDEO; pickMedia.launch(arrayOf("video/*")) }
+            InsertKind.SOUND -> { pendingMediaKind = MediaKind.AUDIO; pickMedia.launch(arrayOf("audio/*")) }
+            InsertKind.RECORD ->
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) showRecorder = true
+                else askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    val insertActions = InsertActions(
+        onChange = viewModel::updateBlock,
+        onRemove = ::removeInsert,
+        onOpenUrl = { url -> if (settings.confirmLinkOpen) pendingLinkUrl = url else followLink(url) },
+        linkPreviewDir = linkPreviewDir,
+        isFetching = { it in viewModel.fetchingLinks }
+    )
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -184,7 +257,8 @@ private fun WritingEditor(
                 FormattingToolbar(
                     focusedState = focusedState,
                     onLinkNote = { if (focusedState != null) showNotePicker = true },
-                    onLinkWeb = { if (focusedState != null) showWebLinkDialog = true }
+                    onLinkWeb = { if (focusedState != null) showWebLinkDialog = true },
+                    onInsert = ::startInsert
                 )
             }
         },
@@ -260,6 +334,7 @@ private fun WritingEditor(
                                     )
                                     // Tasks only occur in a task-list note, handled above.
                                     is NoteBlock.Task -> Unit
+                                    else -> InsertBlockView(block, insertActions)
                                 }
                             }
                         }
@@ -309,6 +384,30 @@ private fun WritingEditor(
         )
     }
 
+    if (showLinkCardDialog) {
+        WebLinkDialog(
+            title = "Link Card",
+            confirmLabel = "Add Card",
+            onConfirm = { url ->
+                showLinkCardDialog = false
+                val card = NoteBlock.LinkCard(url = url, title = LinkPreviews.hostOf(url))
+                place(card)
+                viewModel.fetchLinkPreview(card, linkPreviewDir)
+            },
+            onDismiss = { showLinkCardDialog = false; insertAt = null }
+        )
+    }
+
+    if (showRecorder) {
+        VoiceRecorderDialog(
+            onSaved = { uri, name ->
+                showRecorder = false
+                place(NoteBlock.Media(kind = MediaKind.AUDIO, uri = uri, name = name))
+            },
+            onDismiss = { showRecorder = false; insertAt = null }
+        )
+    }
+
     pendingLinkUrl?.let { url ->
         ConfirmOpenLinkDialog(
             url = url,
@@ -331,7 +430,8 @@ private fun WritingEditor(
 internal fun FormattingToolbar(
     focusedState: RichTextState?,
     onLinkNote: () -> Unit,
-    onLinkWeb: () -> Unit
+    onLinkWeb: () -> Unit,
+    onInsert: (InsertKind) -> Unit = {}
 ) {
     val spanStyle = focusedState?.currentSpanStyle
     val formatState = EditorFormatState(
@@ -368,7 +468,7 @@ internal fun FormattingToolbar(
         onPickHighlight = { color -> pickColor(color, formatState.highlightColor) { SpanStyle(background = it) } },
         onLinkNote = onLinkNote,
         onLinkWeb = onLinkWeb,
-        onInsertTool = { /* insert tool — next step */ },
+        onInsert = onInsert,
         modifier = Modifier.height(52.dp)
     )
 }

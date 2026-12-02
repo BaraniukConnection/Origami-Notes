@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.FormatStrikethrough
 import androidx.compose.material.icons.filled.FormatUnderlined
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Widgets
+import com.origaminotes.app.feature.editor.blocks.InsertKind
 import com.origaminotes.app.ui.common.OxygenDropdownMenu
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.DropdownMenuItem
@@ -92,12 +93,14 @@ fun EditorToolbar(
     onPickHighlight: (Color?) -> Unit,
     onLinkNote: () -> Unit,
     onLinkWeb: () -> Unit,
-    onInsertTool: () -> Unit,
+    /** One of the Insert menu's kinds was picked. */
+    onInsert: (InsertKind) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var sizeMenuOpen by remember { mutableStateOf(false) }
     var textColorMenuOpen by remember { mutableStateOf(false) }
     var highlightMenuOpen by remember { mutableStateOf(false) }
+    var insertMenuOpen by remember { mutableStateOf(false) }
 
     Row(
         modifier = modifier
@@ -109,6 +112,22 @@ fun EditorToolbar(
         // Wide enough that the active-state rounded square never touches its neighbour.
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // ── Insert: first, so it is never scrolled out of sight ─────────────
+        Box {
+            ToolbarButton(Icons.Default.Widgets, "Insert", insertMenuOpen, onClick = { insertMenuOpen = true })
+            OxygenDropdownMenu(expanded = insertMenuOpen, onDismissRequest = { insertMenuOpen = false }) {
+                InsertKind.entries.forEach { kind ->
+                    DropdownMenuItem(
+                        text = { Text(kind.label) },
+                        leadingIcon = { Icon(kind.icon, contentDescription = null, tint = OrigamiAccents.ink) },
+                        onClick = { insertMenuOpen = false; onInsert(kind) }
+                    )
+                }
+            }
+        }
+
+        ToolbarDivider()
+
         // ── Size ────────────────────────────────────────────────────────────
         Box {
             ToolbarButton(
@@ -185,7 +204,6 @@ fun EditorToolbar(
         // ── Insert ──────────────────────────────────────────────────────────
         ToolbarButton(Icons.Default.AddLink, "Link to note", false, onClick = onLinkNote)
         ToolbarButton(Icons.Default.Language, "Link to web page", false, onClick = onLinkWeb)
-        ToolbarButton(Icons.Default.Widgets, "Insert tool", false, onClick = onInsertTool)
     }
 }
 

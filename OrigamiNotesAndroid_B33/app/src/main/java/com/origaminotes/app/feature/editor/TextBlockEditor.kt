@@ -62,13 +62,28 @@ class TextBlockStates {
         state.selection = TextRange(state.annotatedString.text.length)
     }
 
+    /**
+     * The text block with the caret, cut at the caret: its id, the HTML before the caret and the
+     * HTML after it. `null` when no text block has the caret. A selection is cut at its start.
+     */
+    fun splitFocused(): Triple<String, String, String>? {
+        val id = focusedId ?: return null
+        val state = states[id] ?: return null
+        val html = state.toHtml()
+        val length = state.annotatedString.text.length
+        val at = state.selection.min.coerceIn(0, length)
+        val head = RichTextState().setHtml(html).apply { if (at < length) removeTextRange(TextRange(at, length)) }.toHtml()
+        val tail = RichTextState().setHtml(html).apply { if (at > 0) removeTextRange(TextRange(0, at)) }.toHtml()
+        return Triple(id, head, tail)
+    }
+
     /** [blocks] with every text block's HTML replaced by what its editor holds now. */
     fun snapshot(blocks: List<NoteBlock>): List<NoteBlock> = blocks.map { block ->
         when (block) {
             is NoteBlock.Text -> block.copy(
                 html = states[block.id]?.toHtml() ?: block.html
             )
-            is NoteBlock.Task -> block
+            else -> block
         }
     }
 
@@ -80,8 +95,8 @@ class TextBlockStates {
     fun plainText(blocks: List<NoteBlock>): String = blocks.joinToString("\n") { block ->
         when (block) {
             is NoteBlock.Text -> states[block.id]?.toText() ?: NoteBlocks.toPlainText(listOf(block))
-            // Tasks never went through HTML, so the pure projection is already correct.
-            is NoteBlock.Task -> NoteBlocks.toPlainText(listOf(block))
+            // Tasks and inserts never went through HTML, so the pure projection is already correct.
+            else -> NoteBlocks.toPlainText(listOf(block))
         }
     }.trim()
 }

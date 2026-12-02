@@ -7,6 +7,7 @@ import com.origaminotes.core.data.db.NoteDao
 import com.origaminotes.core.logic.BackupCodec
 import com.origaminotes.core.logic.FolderTree
 import com.origaminotes.core.logic.NoteBlocks
+import com.origaminotes.core.logic.NoteInserts
 import com.origaminotes.core.logic.StoredHtmlRepair
 import com.origaminotes.core.logic.TreeArrange
 import com.origaminotes.core.model.Folder
@@ -124,6 +125,18 @@ class NotesRepository(
         if (blocks.isEmpty()) return
         db.withTransaction { blocks.forEach { (id, json) -> noteDao.setBlocks(id, json) } }
         onDataChanged()
+    }
+
+    /**
+     * Puts [block] in place of the block with its id in note [noteId], leaving the rest of the
+     * note as stored — for content that arrives after the editor may have closed (a link card's
+     * preview). Not a user edit: "Last Changed" stays.
+     */
+    suspend fun patchBlock(noteId: Long, block: NoteBlock) {
+        val note = noteDao.getById(noteId) ?: return
+        val blocks = NoteBlocks.decode(note.blocks, note.content)
+        if (blocks.none { it.id == block.id }) return
+        rewriteBlocks(mapOf(noteId to NoteBlocks.encode(NoteInserts.update(blocks, block))))
     }
 
     /** Flips one task's done flag — what a widget checkbox does, with no editor open. */

@@ -2,6 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Only for link cards: when one is inserted, its page's title and preview picture are fetched
+         once. Nothing else in the app goes online. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Voice recordings in notes; asked for the first time a recording is started. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <application
         android:name=".OrigamiNotesApplication"
         android:allowBackup="true"

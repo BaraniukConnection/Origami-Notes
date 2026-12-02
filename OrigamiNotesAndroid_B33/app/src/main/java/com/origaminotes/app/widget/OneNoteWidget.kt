@@ -44,6 +44,9 @@ import androidx.glance.layout.width
 import androidx.glance.text.Text
 import androidx.glance.text.TextDecoration
 import androidx.glance.text.TextStyle
+import androidx.glance.text.FontStyle
+import androidx.glance.text.FontFamily
+import com.origaminotes.core.model.MediaKind
 import com.origaminotes.app.R
 import com.origaminotes.core.logic.Checklist
 import com.origaminotes.core.logic.NoteBlocks
@@ -130,6 +133,20 @@ private fun NoteBody(
                 when (block) {
                     is NoteBlock.Text -> RichText(block.html, open)
                     is NoteBlock.Task -> TaskLine(block, showTime = false, open = open)
+                    // Inserts as text: RemoteViews cannot play a sound or lay out a table, so
+                    // the widget shows their words and leaves the rest to the app.
+                    is NoteBlock.Quote -> InsertLine("\u201C${block.text}\u201D", open, italic = true)
+                    is NoteBlock.Code -> InsertLine(block.code, open, mono = true)
+                    is NoteBlock.Table -> InsertLine(NoteBlocks.toPlainText(listOf(block)), open)
+                    is NoteBlock.LinkCard -> InsertLine(block.title.ifBlank { block.url }, open)
+                    is NoteBlock.Media -> InsertLine(
+                        when (block.kind) {
+                            MediaKind.IMAGE -> "Photo"
+                            MediaKind.VIDEO -> "Video"
+                            MediaKind.AUDIO -> "Sound"
+                        } + (if (block.name.isNotBlank()) ": ${block.name}" else ""),
+                        open, muted = true
+                    )
                 }
             }
         }
@@ -313,5 +330,21 @@ private val WidgetBoardPalette = LightOxygenColors.let { c ->
     BoardRenderer.Palette(
         ink = c.ink.toArgb(), muted = c.inkMuted.toArgb(), line = c.line.toArgb(),
         fill = c.accentSoft.toArgb(), accent = c.accentInk.toArgb(), card = c.surfaceVariant.toArgb()
+    )
+}
+
+/** An insert's words, one paragraph: in italics for a quote, monospace for code. */
+@Composable
+private fun InsertLine(text: String, open: Action, italic: Boolean = false, mono: Boolean = false, muted: Boolean = false) {
+    Text(
+        text = text,
+        maxLines = 6,
+        style = TextStyle(
+            color = if (muted) GlanceTheme.colors.onSurfaceVariant else GlanceTheme.colors.onSurface,
+            fontSize = 13.sp,
+            fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
+            fontFamily = if (mono) FontFamily.Monospace else null
+        ),
+        modifier = GlanceModifier.fillMaxWidth().padding(vertical = 4.dp).clickable(open)
     )
 }

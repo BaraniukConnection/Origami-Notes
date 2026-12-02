@@ -1,6 +1,7 @@
 package com.origaminotes.core.logic
 
 import com.origaminotes.core.model.CompletedPlacement
+import com.origaminotes.core.model.MediaKind
 import com.origaminotes.core.model.Note
 import com.origaminotes.core.model.NoteBlock
 import com.origaminotes.core.model.TaskImportance
@@ -15,6 +16,11 @@ object NoteBlocks {
     private const val VERSION = 1
     private const val TYPE_TEXT = "text"
     private const val TYPE_TASK = "task"
+    private const val TYPE_QUOTE = "quote"
+    private const val TYPE_CODE = "code"
+    private const val TYPE_TABLE = "table"
+    private const val TYPE_LINK = "link"
+    private const val TYPE_MEDIA = "media"
 
     fun encode(blocks: List<NoteBlock>): String {
         val array = JSONArray()
@@ -37,6 +43,19 @@ object NoteBlocks {
                             put("indent", block.indent)
                             if (block.description.isNotEmpty()) put("desc", block.description)
                             block.size?.let { put("size", it.name) }
+                        }
+                        is NoteBlock.Quote -> { put("t", TYPE_QUOTE); put("text", block.text) }
+                        is NoteBlock.Code -> { put("t", TYPE_CODE); put("code", block.code) }
+                        is NoteBlock.Table -> {
+                            put("t", TYPE_TABLE)
+                            put("cells", JSONArray().apply { block.cells.forEach { row -> put(JSONArray(row)) } })
+                        }
+                        is NoteBlock.LinkCard -> {
+                            put("t", TYPE_LINK); put("url", block.url); put("title", block.title)
+                            block.image?.let { put("image", it) }
+                        }
+                        is NoteBlock.Media -> {
+                            put("t", TYPE_MEDIA); put("kind", block.kind.name); put("uri", block.uri); put("name", block.name)
                         }
                     }
                 }
@@ -82,6 +101,25 @@ object NoteBlocks {
                                 size = TaskTileSize.fromName(o.optString("size", ""))
                             )
                         )
+                        TYPE_QUOTE -> add(NoteBlock.Quote(id, o.optString("text")))
+                        TYPE_CODE -> add(NoteBlock.Code(id, o.optString("code")))
+                        TYPE_TABLE -> {
+                            val rows = o.optJSONArray("cells") ?: JSONArray()
+                            val cells = (0 until rows.length()).map { r ->
+                                val row = rows.optJSONArray(r) ?: JSONArray()
+                                (0 until row.length()).map { c -> row.optString(c) }
+                            }
+                            add(NoteBlock.Table(id, TableEdit.normalise(cells)))
+                        }
+                        TYPE_LINK -> o.optString("url").takeIf { it.isNotBlank() }?.let { url ->
+                            add(NoteBlock.LinkCard(id, url, o.optString("title"), o.optString("image").ifBlank { null }))
+                        }
+                        TYPE_MEDIA -> {
+                            val kind = MediaKind.entries.firstOrNull { it.name == o.optString("kind") }
+                            val uri = o.optString("uri")
+                            // A block that lost its kind or its file reference shows nothing useful.
+                            if (kind != null && uri.isNotBlank()) add(NoteBlock.Media(id, kind, uri, o.optString("name")))
+                        }
                     }
                 }
             }
@@ -225,6 +263,12 @@ object NoteBlocks {
                     val description = stripHtml(block.description).replace('\n', ' ').trim()
                     if (description.isNotEmpty()) append(" — ").append(description)
                 }
+                is NoteBlock.Quote -> block.text
+                is NoteBlock.Code -> block.code
+                // Cells of a row on one line, so a search hit shows the row it is in.
+                is NoteBlock.Table -> block.cells.joinToString("\n") { row -> row.filter { it.isNotBlank() }.joinToString(" · ") }
+                is NoteBlock.LinkCard -> listOf(block.title, block.url).filter { it.isNotBlank() }.joinToString(" — ")
+                is NoteBlock.Media -> block.name
             }
         }.trim()
 

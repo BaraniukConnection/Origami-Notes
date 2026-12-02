@@ -19,6 +19,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.android.awaitFrame
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,17 +46,28 @@ import com.origaminotes.core.logic.normalizeUrl
 @Composable
 fun WebLinkDialog(
     onConfirm: (url: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    title: String = "Link to Web Page",
+    confirmLabel: String = "Add Link"
 ) {
     var url by remember { mutableStateOf("") }
     val trimmed = url.trim()
     // Anything with a dot and no spaces is close enough — normalisation adds the scheme.
     val isValid = trimmed.contains('.') && !trimmed.contains(' ')
+    // The dialog is drawn in the app's own window, so the caret would stay in the note: the
+    // address field takes it, and the keyboard follows.
+    val focus = remember { FocusRequester() }
 
     OxygenDialog(
         onDismissRequest = onDismiss,
-        title = { DialogTitle("Link to Web Page") },
+        title = { DialogTitle(title) },
         text = {
+            // Here, inside the field's own slot: the dialog host composes it elsewhere and later
+            // than this function, and a request before the field is attached throws.
+            LaunchedEffect(Unit) {
+                awaitFrame()
+                runCatching { focus.requestFocus() }
+            }
             OutlinedTextField(
                 value = url,
                 onValueChange = { url = it },
@@ -63,12 +78,12 @@ fun WebLinkDialog(
                 singleLine = true,
                 colors = dialogFieldColors(),
                 shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().focusRequester(focus)
             )
         },
         confirmButton = {
             OxygenButton(
-                text = "Add Link",
+                text = confirmLabel,
                 onClick = { if (isValid) onConfirm(normalizeUrl(trimmed)) },
                 variant = ButtonVariant.Primary,
                 enabled = isValid

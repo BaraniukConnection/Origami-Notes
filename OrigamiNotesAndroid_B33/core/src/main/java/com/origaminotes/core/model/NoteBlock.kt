@@ -87,6 +87,48 @@ sealed interface NoteBlock {
         val endMinute: Int get() = (startMinute + durationMinutes).coerceAtMost(DAY_MINUTES)
     }
 
+    // ── Inserts: blocks that sit between runs of text ──────────────────────────
+
+    /** A quotation: plain text, shown in italics between large quote marks. */
+    data class Quote(override val id: String = newId(), val text: String = "") : NoteBlock
+
+    /** Code, shown as an IDE shows it: monospace, numbered lines, on a dark card. */
+    data class Code(override val id: String = newId(), val code: String = "") : NoteBlock
+
+    /**
+     * A table: [cells] row by row, every row as long as the first ([TableEdit] keeps it so).
+     * Cells are plain text.
+     */
+    data class Table(
+        override val id: String = newId(),
+        val cells: List<List<String>> = List(3) { List(3) { "" } }
+    ) : NoteBlock
+
+    /**
+     * A web link as a card: [title] on top, the page's preview picture under it. The picture is
+     * fetched once, when the card is inserted, and kept as [image] (a file in the app's own
+     * storage); offline or without one, the card is just the title.
+     */
+    data class LinkCard(
+        override val id: String = newId(),
+        val url: String,
+        val title: String = "",
+        val image: String? = null
+    ) : NoteBlock
+
+    /**
+     * A photo, a video or a sound, by reference: [uri] points at the file where it lives (the
+     * gallery, Files, a recording). Nothing is copied, so a note stays small — and if the file is
+     * deleted the block shows that it is missing.
+     */
+    data class Media(
+        override val id: String = newId(),
+        val kind: MediaKind,
+        val uri: String,
+        /** The file's name, shown while it loads or once it is gone. */
+        val name: String = ""
+    ) : NoteBlock
+
     companion object {
         const val DAY_MINUTES = 24 * 60
 
@@ -107,3 +149,5 @@ sealed interface NoteBlock {
             ?.toLongOrNull()
     }
 }
+
+enum class MediaKind { IMAGE, VIDEO, AUDIO }
