@@ -1,6 +1,10 @@
 package com.origaminotes.app.feature.editor.tasks
 
 import androidx.compose.foundation.border
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,8 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.PriorityHigh
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -36,7 +38,8 @@ import com.origaminotes.core.model.TaskImportance
 private val CompactSteps = listOf(OxygenType.title, OxygenType.label, OxygenType.caption, OxygenType.micro)
 
 /** The tile's corners: `radius-sm`. */
-internal val TaskTileShape = RoundedCornerShape(10.dp)
+private val TileCorner = 10.dp
+internal val TaskTileShape = RoundedCornerShape(TileCorner)
 
 /** Importance is the outline: none for Normal, `attention` for Medium, `danger` for Critical. */
 @Composable
@@ -68,14 +71,9 @@ internal fun TaskBoardTile(
         shape = TaskTileShape,
         color = if (task.done) c.surfaceVariant else c.accentTile
     ) {
-        Column(Modifier.fillMaxSize().padding(if (compact) 4.dp else 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(
-                    checked = task.done,
-                    onCheckedChange = onToggleDone?.let { toggle -> { toggle() } },
-                    colors = CheckboxDefaults.colors(checkedColor = OxygenAccent, checkmarkColor = OrigamiAccents.onAccent),
-                    modifier = Modifier.size(if (compact) 16.dp else 28.dp)
-                )
+        Column(Modifier.fillMaxSize().padding(if (compact) CompactInset else TileInset)) {
+            Row(verticalAlignment = Alignment.Top) {
+                TileCheck(task.done, compact, onToggleDone)
                 Spacer(Modifier.weight(1f))
                 if (task.description.isNotEmpty()) {
                     Icon(
@@ -102,3 +100,41 @@ internal fun TaskBoardTile(
         }
     }
 }
+
+/** How far the tile's content sits from its edge — and so its check box from the corner. */
+private val TileInset = 6.dp
+private val CompactInset = 4.dp
+
+/**
+ * The tile's check box, tucked into its top-left corner: the same inset from both edges, and a
+ * corner radius of the tile's minus that inset, so the two corners run concentric. The stock
+ * Checkbox centres a 2dp-cornered box in a larger slot and never lines up with the tile.
+ */
+@Composable
+private fun TileCheck(done: Boolean, compact: Boolean, onToggle: (() -> Unit)?) {
+    val c = OrigamiAccents.colors
+    val inset = if (compact) CompactInset else TileInset
+    val shape = RoundedCornerShape(TileCorner - inset)
+    val box = if (compact) 14.dp else 22.dp
+    // The touch area runs right and down from the drawn box, inside the tile, so the box itself
+    // stays in the corner; a miniature takes no touches and keeps the box's own size.
+    Box(
+        modifier = if (onToggle != null) Modifier
+            .size(TouchArea)
+            .clickable(role = Role.Checkbox, interactionSource = null, indication = null, onClick = onToggle)
+        else Modifier,
+        contentAlignment = Alignment.TopStart
+    ) {
+        Box(
+            modifier = Modifier
+                .size(box)
+                .background(if (done) OxygenAccent else Color.Transparent, shape)
+                .then(if (done) Modifier else Modifier.border(if (compact) 1.5.dp else 2.dp, c.inkMuted, shape)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (done) Icon(Icons.Default.Check, contentDescription = "Done", tint = OrigamiAccents.onAccent, modifier = Modifier.size(box - 4.dp))
+        }
+    }
+}
+
+private val TouchArea = 36.dp

@@ -3,6 +3,15 @@ package com.origaminotes.app.feature.home
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,7 +82,9 @@ internal fun HomeTopBar(
     tab: HomeTab,
     sortMode: NoteSortMode,
     onSortModeChange: (NoteSortMode) -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    /** A folder chip was long-pressed: the folder menu opens on it. */
+    onFolderLongPress: (folder: Folder, anchor: Offset, bounds: Rect) -> Unit
 ) {
     val currentLevelFolders = remember(folders, selectedFolder) {
         folders.filter { it.parentId == selectedFolder?.parentId }.sortedBy { it.sortOrder }
@@ -144,7 +155,8 @@ internal fun HomeTopBar(
                             FolderChip(
                                 label = folder.name,
                                 selected = selectedFolder?.id == folder.id,
-                                onClick = { onFolderSelect(folder) }
+                                onClick = { onFolderSelect(folder) },
+                                onLongPress = { anchor, bounds -> onFolderLongPress(folder, anchor, bounds) }
                             )
                         }
                     }
@@ -171,7 +183,10 @@ internal fun HomeTopBar(
                             contentPadding = PaddingValues(horizontal = 2.dp)
                         ) {
                             items(childFolders, key = { it.id }) { child ->
-                                FolderChip(label = child.name, selected = false, onClick = { onFolderSelect(child) })
+                                FolderChip(
+                                    label = child.name, selected = false, onClick = { onFolderSelect(child) },
+                                    onLongPress = { anchor, bounds -> onFolderLongPress(child, anchor, bounds) }
+                                )
                             }
                         }
                     } else {
@@ -204,27 +219,45 @@ private fun RoundBarButton(icon: ImageVector, onClick: () -> Unit, tint: Color =
  * `on-accent`, bold, with a leading check — on light grounds the green fill alone differs from
  * an idle chip by less than 3:1.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FolderChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun FolderChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    /** Home has no menu, so no long press. */
+    onLongPress: ((anchor: Offset, bounds: Rect) -> Unit)? = null
+) {
     val c = OrigamiAccents.colors
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = if (selected) c.accent else c.surfaceVariant
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (selected) Icon(Icons.Default.Check, null, tint = c.onAccent, modifier = Modifier.size(16.dp))
-            Text(
-                text = label,
-                color = if (selected) c.onAccent else c.inkMuted,
-                style = OxygenType.label,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+    val haptics = LocalHapticFeedback.current
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = Modifier
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .clip(shape)
+            .background(if (selected) c.accent else c.surfaceVariant, shape)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongPress?.let { open ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        open(bounds.center, bounds)
+                    }
+                }
             )
-        }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (selected) Icon(Icons.Default.Check, null, tint = c.onAccent, modifier = Modifier.size(16.dp))
+        Text(
+            text = label,
+            color = if (selected) c.onAccent else c.inkMuted,
+            style = OxygenType.label,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+        )
     }
 }
 

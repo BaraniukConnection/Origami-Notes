@@ -120,7 +120,10 @@ fun HomeScreen(
                     tab = tab,
                     sortMode = settings.sortMode,
                     onSortModeChange = viewModel::setSortMode,
-                    onSettingsClick = onSettingsClick
+                    onSettingsClick = onSettingsClick,
+                    onFolderLongPress = { folder, anchor, bounds ->
+                        overlays.openContextMenu(ContextTarget.TreeFolder(folder, anchor, bounds))
+                    }
                 )
             },
             containerColor = MaterialTheme.colorScheme.background
@@ -185,7 +188,12 @@ fun HomeScreen(
                         tab = picked
                     },
                     onAddClick = {
-                        if (tab == HomeTab.BRANCHES) showNewFolderDialog = true else addNote(NoteType.DEFAULT)
+                        // While the type bubbles are up the disc shows ×: a tap closes them.
+                        when {
+                            showTypeBubbles -> showTypeBubbles = false
+                            tab == HomeTab.BRANCHES -> showNewFolderDialog = true
+                            else -> addNote(NoteType.DEFAULT)
+                        }
                     },
                     onAddLongPress = { if (tab == HomeTab.DASHBOARD) showTypeBubbles = true }
                 )
