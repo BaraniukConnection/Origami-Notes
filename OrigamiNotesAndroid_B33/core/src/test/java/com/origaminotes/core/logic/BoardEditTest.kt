@@ -67,4 +67,23 @@ class BoardEditTest {
         assertEquals(b, BoardCodec.decode(BoardCodec.encode(b)))
         assertEquals("Plans\nIdea\n✓ Milk\n○ Bread", BoardEdit.plainText(b))
     }
+
+    @Test fun `an insert travels with the board, block and all`() {
+        val table = BoardItem(id = "t", kind = BoardItemKind.BLOCK, x = 0f, y = 0f, w = 320f, h = 160f,
+            block = com.origaminotes.core.model.NoteBlock.Table(id = "tb", cells = listOf(listOf("a", "b"))))
+        val back = BoardCodec.decode(BoardCodec.encode(Board(items = listOf(table))))!!
+        assertEquals(table, back.items.single())
+        assertTrue("a · b" in BoardEdit.plainText(back))
+    }
+
+    @Test fun `a table, photo or video only scales, other inserts reflow`() {
+        val photo = BoardItem(id = "p", kind = BoardItemKind.BLOCK, x = 0f, y = 0f, w = 200f, h = 100f,
+            block = com.origaminotes.core.model.NoteBlock.Media(kind = com.origaminotes.core.model.MediaKind.IMAGE, uri = "content://x"))
+        val quote = photo.copy(id = "q", block = com.origaminotes.core.model.NoteBlock.Quote(text = "q"))
+        val b = BoardEdit.resizeWidth(Board(items = listOf(photo, quote)), "p", 400f)
+        assertEquals(400f, b.items[0].w); assertEquals(200f, b.items[0].h)
+        val c = BoardEdit.resizeWidth(b, "q", 300f)
+        assertEquals(300f, c.items[1].w); assertEquals(100f, c.items[1].h)
+        assertEquals(240f, BoardEdit.fitHeight(c, "q", 240f).items[1].h)
+    }
 }

@@ -74,6 +74,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import kotlinx.coroutines.android.awaitFrame
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -114,7 +117,12 @@ class InsertActions(
     /** A web address was tapped: goes through the screen's link confirmation. */
     val onOpenUrl: (String) -> Unit,
     val linkPreviewDir: File,
-    val isFetching: (String) -> Boolean
+    val isFetching: (String) -> Boolean,
+    /**
+     * Its field takes the caret as soon as it shows: on a whiteboard an insert is opened with a
+     * tap, and that tap should not have to be followed by another one to start typing.
+     */
+    val autoFocus: Boolean = false
 )
 
 /** An insert between runs of text: a quote, code, a table, a link card, a photo, a video, a sound. */
@@ -171,10 +179,18 @@ internal fun PlainField(
     style: TextStyle,
     modifier: Modifier = Modifier,
     placeholder: String = "",
-    transformation: VisualTransformation = VisualTransformation.None
+    transformation: VisualTransformation = VisualTransformation.None,
+    autoFocus: Boolean = false
 ) {
     val c = OrigamiAccents.colors
-    var value by remember { mutableStateOf(TextFieldValue(initial)) }
+    var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) {
+            awaitFrame()
+            runCatching { focus.requestFocus() }
+        }
+    }
     BasicTextField(
         value = value,
         onValueChange = {
@@ -185,7 +201,7 @@ internal fun PlainField(
         textStyle = style,
         cursorBrush = SolidColor(c.accentInk),
         visualTransformation = transformation,
-        modifier = modifier,
+        modifier = modifier.focusRequester(focus),
         decorationBox = { field ->
             Box {
                 if (value.text.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, style = style.copy(color = c.inkMuted))
@@ -216,6 +232,7 @@ private fun QuoteBlock(block: NoteBlock.Quote, actions: InsertActions) {
                 onChange = { actions.onChange(block.copy(text = it)) },
                 style = OxygenType.bodyLarge.copy(fontStyle = FontStyle.Italic, color = c.ink),
                 placeholder = "Quote",
+                autoFocus = actions.autoFocus,
                 modifier = Modifier.fillMaxWidth().padding(end = 12.dp)
             )
             Text(
@@ -259,6 +276,7 @@ private fun CodeBlock(block: NoteBlock.Code, actions: InsertActions) {
                     onChange = { lines = it.lines().size; actions.onChange(block.copy(code = it)) },
                     style = style,
                     placeholder = "Code",
+                    autoFocus = actions.autoFocus,
                     transformation = highlight,
                     modifier = Modifier.widthIn(min = 200.dp)
                 )

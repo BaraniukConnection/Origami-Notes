@@ -99,6 +99,18 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import com.origaminotes.app.feature.editor.blocks.InsertActions
+import com.origaminotes.app.feature.editor.blocks.InsertBlockView
+import com.origaminotes.app.feature.editor.blocks.InsertKind
+import com.origaminotes.app.feature.editor.blocks.LinkPreviewFetcher
+import com.origaminotes.app.feature.editor.blocks.rememberInsertFlow
+import com.origaminotes.core.model.NoteBlock
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -250,6 +262,60 @@ private fun BoardScreen(
         panel = BoardPanel.NONE
     }
 
+    // ── Inserts: the same blocks a note has ─────────────────────────────────
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    val linkPreviewDir = remember { LinkPreviewFetcher.folder(context.filesDir) }
+    /** Link cards whose preview is on its way. */
+    val fetching = remember { mutableStateListOf<String>() }
+
+    /** [block] on the board, in the middle of the view; text-like ones open for typing at once. */
+    fun addBlock(block: NoteBlock) {
+        val w = blockWidth(block)
+        val centre = session.toCanvas(Offset(boardSize.width / 2, boardSize.height / 2), density)
+        var x = centre.x - w / 2
+        var y = centre.y - 60f
+        while (session.board.items.any { kotlin.math.abs(it.x - x) < 8 && kotlin.math.abs(it.y - y) < 8 }) { x += 24; y += 24 }
+        val item = BoardItem(kind = BoardItemKind.BLOCK, x = x, y = y, w = w, h = 120f, block = block)
+        session.clearSelection()
+        session.commit(BoardEdit.add(session.board, item))
+        session.selectedItem = item.id
+        if (block is NoteBlock.Quote || block is NoteBlock.Code) session.editingItem = item.id
+        tool = BoardTool.SELECT
+        panel = BoardPanel.NONE
+        if (block is NoteBlock.LinkCard) {
+            fetching.add(item.id)
+            scope.launch {
+                val done = LinkPreviewFetcher.fetch(block, linkPreviewDir)
+                fetching.remove(item.id)
+                val current = session.board.items.firstOrNull { it.id == item.id } ?: return@launch
+                // Not an edit of the person's: no undo step of its own.
+                if (done != null) session.preview(BoardEdit.update(session.board, current.copy(block = done)))
+            }
+        }
+    }
+    val insertFlow = rememberInsertFlow(onBlock = ::addBlock, onCancel = {})
+
+    /** What an insert on the board needs: its edits, Remove, links, previews. */
+    fun actionsFor(id: String) = InsertActions(
+        onChange = { changed ->
+            val current = session.board.items.firstOrNull { it.id == id }
+            if (current != null) {
+                session.begin()
+                session.preview(BoardEdit.update(session.board, current.copy(block = changed)))
+            }
+        },
+        onRemove = { removed ->
+            if (removed is NoteBlock.LinkCard) removed.image?.let { java.io.File(linkPreviewDir, it).delete() }
+            session.commit(BoardEdit.delete(session.board, id))
+        },
+        onOpenUrl = { runCatching { uriHandler.openUri(it) } },
+        linkPreviewDir = linkPreviewDir,
+        isFetching = { id in fetching },
+        autoFocus = session.editingItem == id
+    )
+
     fun openLink(item: BoardItem) {
         val id = item.noteId ?: return
         if (notes.none { it.id == id }) return
@@ -263,6 +329,13 @@ private fun BoardScreen(
     val markWidthNow by rememberUpdatedState(markWidth)
     val eraserNow by rememberUpdatedState(eraserWidth)
     val connectNow by rememberUpdatedState(connectFrom)
+
+    // Done editing: the field that had the caret lets it go, and the keyboard goes with it —
+    // an insert's fields stay on the board after its editing ends.
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(session.editingItem) {
+        if (session.editingItem == null) focusManager.clearFocus()
+    }
 
     // An item being typed into is lifted above the keyboard.
     LaunchedEffect(session.editingItem) {
@@ -343,7 +416,9 @@ private fun BoardScreen(
                                     BoardTool.SELECT -> when (hit) {
                                         is Hit.Item -> session.preview(BoardEdit.move(session.board, hit.id, now.x - lastCanvas.x, now.y - lastCanvas.y))
                                         is Hit.Resize -> if (resizeFrom != null) session.preview(
-                                            BoardEdit.resize(session.board, hit.id, resizeFrom.w + now.x - start.x, resizeFrom.h + now.y - start.y)
+                                            // An insert: only its width — its height is its content's.
+                                            if (resizeFrom.kind == BoardItemKind.BLOCK) BoardEdit.resizeWidth(session.board, hit.id, resizeFrom.w + now.x - start.x)
+                                            else BoardEdit.resize(session.board, hit.id, resizeFrom.w + now.x - start.x, resizeFrom.h + now.y - start.y)
                                         )
                                         else -> session.pan += d
                                     }
@@ -440,7 +515,15 @@ private fun BoardScreen(
                                 scaleY = session.zoom
                             }
                     ) {
-                        ItemBody(
+                        if (item.kind == BoardItemKind.BLOCK) BlockItem(
+                            item = item,
+                            editing = session.editingItem == item.id,
+                            actions = actionsFor(item.id),
+                            onHeight = { h ->
+                                // The content's own height, kept in step without an undo step.
+                                if (kotlin.math.abs(h - item.h) > 0.5f) session.preview(BoardEdit.fitHeight(session.board, item.id, h))
+                            }
+                        ) else ItemBody(
                             item = item,
                             editing = session.editingItem == item.id,
                             linkTitle = item.noteId?.let { id -> notes.firstOrNull { it.id == id }?.title?.ifBlank { "(Untitled)" } },
@@ -572,11 +655,11 @@ private fun BoardScreen(
                 BoardPanel.PEN -> InkPanel("Pen", penColor, { penColor = it }, penWidth, 1f..24f, { penWidth = it }, modifier = rightPanel)
                 BoardPanel.HIGHLIGHTER -> InkPanel("Highlighter", markColor, { markColor = it }, markWidth, 8f..60f, { markWidth = it }, modifier = rightPanel)
                 BoardPanel.ERASER -> InkPanel("Eraser", null, null, eraserWidth, 8f..120f, { eraserWidth = it }, modifier = rightPanel)
-                BoardPanel.INSERT -> MenuPanel(Modifier.align(Alignment.TopStart).padding(start = 84.dp, top = 458.dp)) {
-                    MenuRow(Icons.AutoMirrored.Filled.ShortText, BoardItemKind.CARD.label) { addItem(BoardItemKind.CARD) }
-                    MenuRow(Icons.Outlined.Checklist, BoardItemKind.CHECKLIST.label) { addItem(BoardItemKind.CHECKLIST, "[ ] ") }
-                    MenuRow(Icons.Default.Code, BoardItemKind.CODE.label) { addItem(BoardItemKind.CODE) }
-                    MenuRow(Icons.Default.FormatQuote, BoardItemKind.QUOTE.label) { addItem(BoardItemKind.QUOTE) }
+                BoardPanel.INSERT -> MenuPanel(Modifier.align(Alignment.TopStart).padding(start = 84.dp, top = 300.dp)) {
+                    // The same inserts as a note's.
+                    InsertKind.entries.forEach { kind ->
+                        MenuRow(kind.icon, kind.label) { panel = BoardPanel.NONE; insertFlow(kind) }
+                    }
                 }
                 BoardPanel.ITEM_COLOR -> if (selected != null) InkPanel(
                     "Colour", selected.color, { color ->
@@ -719,6 +802,51 @@ private fun DrawScope.drawSelection(session: BoardSession, accent: Color, ring: 
     }
 }
 
+// ── Inserts ─────────────────────────────────────────────────────────────────
+
+/** The width a scale-only insert is laid out at; its item's width scales it from there. */
+private const val BLOCK_BASE = 320f
+
+/** How wide an insert starts on the board. */
+private fun blockWidth(block: NoteBlock): Float = when (block) {
+    is NoteBlock.Quote -> 260f
+    is NoteBlock.Code -> 300f
+    is NoteBlock.LinkCard -> 300f
+    else -> BLOCK_BASE
+}
+
+/**
+ * An insert on the board, drawn as the note draws it. A table, photo or video is laid out at
+ * [BLOCK_BASE] and scaled to the item's width — it only grows or shrinks; any other insert is laid
+ * out at the item's width. Either way the item's height follows the content ([onHeight]).
+ *
+ * Until it is opened for editing (a second tap), a cover over it takes the touches, so a tap
+ * selects and a drag moves the item instead of reaching a field or a play button inside.
+ */
+@Composable
+private fun BlockItem(item: BoardItem, editing: Boolean, actions: InsertActions, onHeight: (Float) -> Unit) {
+    val block = item.block ?: return
+    val scaleOnly = BoardEdit.scalesOnly(item)
+    val layoutWidth = if (scaleOnly) BLOCK_BASE else item.w
+    val scale = item.w / layoutWidth
+    val density = LocalDensity.current.density
+    val currentOnHeight by rememberUpdatedState(onHeight)
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .wrapContentSize(Alignment.TopStart, unbounded = true)
+                .width(layoutWidth.dp)
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .onSizeChanged { currentOnHeight(it.height / density * scale) }
+        ) { InsertBlockView(block, actions) }
+        if (!editing) Box(Modifier.matchParentSize().pointerInput(Unit) { })
+    }
+}
+
 // ── Items ───────────────────────────────────────────────────────────────────
 
 @Composable
@@ -816,6 +944,8 @@ private fun ItemBody(item: BoardItem, editing: Boolean, linkTitle: String?, onTe
                 ItemText(item, editing, onText, OxygenType.body.copy(fontFamily = FontFamily.Monospace), TextAlign.Start)
             }
         }
+        // Drawn by BlockItem.
+        BoardItemKind.BLOCK -> Unit
         BoardItemKind.QUOTE -> Row(Modifier.fillMaxSize().background(c.surface.copy(alpha = 0.8f), RoundedCornerShape(8.dp))) {
             Box(Modifier.width(4.dp).fillMaxSize().background(tint ?: c.accent, RoundedCornerShape(2.dp)))
             Box(Modifier.fillMaxSize().padding(12.dp)) {

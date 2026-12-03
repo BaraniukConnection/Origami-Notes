@@ -11,7 +11,7 @@ import com.origaminotes.app.feature.editor.blocks.InsertBlockView
 import com.origaminotes.app.feature.editor.blocks.InsertKind
 import com.origaminotes.app.feature.editor.blocks.LinkPreviewFetcher
 import com.origaminotes.app.feature.editor.blocks.MediaFiles
-import com.origaminotes.app.feature.editor.blocks.VoiceRecorderDialog
+import com.origaminotes.app.feature.editor.blocks.rememberInsertFlow
 import com.origaminotes.core.logic.LinkPreviews
 import com.origaminotes.core.logic.NoteInserts
 import com.origaminotes.core.model.MediaKind
@@ -161,11 +161,8 @@ private fun WritingEditor(
 
     // ── Inserts ─────────────────────────────────────────────────────────────
     val context = LocalContext.current
-    var showLinkCardDialog by remember { mutableStateOf(false) }
-    var showRecorder by remember { mutableStateOf(false) }
     // Where the caret was when Insert was opened: a file picker or a dialog takes the focus away.
     var insertAt by remember { mutableStateOf<Triple<String, String, String>?>(null) }
-    var pendingMediaKind by remember { mutableStateOf<MediaKind?>(null) }
     val linkPreviewDir = remember { LinkPreviewFetcher.folder(context.filesDir) }
 
     /** [block] goes in at the caret kept in [insertAt] (or at the end), splitting the text there. */
@@ -182,31 +179,17 @@ private fun WritingEditor(
         viewModel.replaceBlocks(NoteInserts.remove(textStates.snapshot(viewModel.blocks), block.id))
     }
 
-    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val kind = pendingMediaKind
-        if (uri != null && kind != null) {
-            MediaFiles.keepAccess(context, uri)
-            place(NoteBlock.Media(kind = kind, uri = uri.toString(), name = MediaFiles.displayName(context, uri)))
-        } else insertAt = null
-    }
-    val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) showRecorder = true else insertAt = null
-    }
+    val insertFlow = rememberInsertFlow(
+        onBlock = { block ->
+            place(block)
+            if (block is NoteBlock.LinkCard) viewModel.fetchLinkPreview(block, linkPreviewDir)
+        },
+        onCancel = { insertAt = null }
+    )
 
     fun startInsert(kind: InsertKind) {
         insertAt = textStates.splitFocused()
-        when (kind) {
-            InsertKind.QUOTE -> place(NoteBlock.Quote())
-            InsertKind.CODE -> place(NoteBlock.Code())
-            InsertKind.TABLE -> place(NoteBlock.Table())
-            InsertKind.LINK -> showLinkCardDialog = true
-            InsertKind.PHOTO -> { pendingMediaKind = MediaKind.IMAGE; pickMedia.launch(arrayOf("image/*")) }
-            InsertKind.VIDEO -> { pendingMediaKind = MediaKind.VIDEO; pickMedia.launch(arrayOf("video/*")) }
-            InsertKind.SOUND -> { pendingMediaKind = MediaKind.AUDIO; pickMedia.launch(arrayOf("audio/*")) }
-            InsertKind.RECORD ->
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) showRecorder = true
-                else askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
-        }
+        insertFlow(kind)
     }
 
     val insertActions = InsertActions(
@@ -381,30 +364,6 @@ private fun WritingEditor(
                 showWebLinkDialog = false
             },
             onDismiss = { showWebLinkDialog = false }
-        )
-    }
-
-    if (showLinkCardDialog) {
-        WebLinkDialog(
-            title = "Link Card",
-            confirmLabel = "Add Card",
-            onConfirm = { url ->
-                showLinkCardDialog = false
-                val card = NoteBlock.LinkCard(url = url, title = LinkPreviews.hostOf(url))
-                place(card)
-                viewModel.fetchLinkPreview(card, linkPreviewDir)
-            },
-            onDismiss = { showLinkCardDialog = false; insertAt = null }
-        )
-    }
-
-    if (showRecorder) {
-        VoiceRecorderDialog(
-            onSaved = { uri, name ->
-                showRecorder = false
-                place(NoteBlock.Media(kind = MediaKind.AUDIO, uri = uri, name = name))
-            },
-            onDismiss = { showRecorder = false; insertAt = null }
         )
     }
 

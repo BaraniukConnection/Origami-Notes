@@ -29,7 +29,9 @@ data class BoardItem(
     /** The note a [BoardItemKind.LINK] card points at. */
     val noteId: Long? = null,
     /** The container this item sits in; it moves with it. */
-    val parentId: String? = null
+    val parentId: String? = null,
+    /** A [BoardItemKind.BLOCK]'s insert: the same block a note holds. */
+    val block: NoteBlock? = null
 ) {
     val right: Float get() = x + w
     val bottom: Float get() = y + h
@@ -53,7 +55,12 @@ enum class BoardItemKind(val label: String, val minW: Float, val minH: Float) {
     CARD("Text card", 120f, 64f),
     CHECKLIST("Checklist", 140f, 64f),
     CODE("Code", 140f, 56f),
-    QUOTE("Quote", 140f, 56f);
+    QUOTE("Quote", 140f, 56f),
+    /**
+     * An insert, exactly as a note has it — quote, code, table, link card, photo, video, sound —
+     * carried in [BoardItem.block]. Its height is its content's; only its width is set by hand.
+     */
+    BLOCK("Insert", 120f, 40f);
 
     val isShape: Boolean get() = this == RECT || this == CIRCLE || this == TRIANGLE || this == DIAMOND
 }

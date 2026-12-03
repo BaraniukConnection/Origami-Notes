@@ -76,7 +76,13 @@ object BoardRenderer {
                     canvas.drawRoundRect(r, 14f, 14f, fill)
                     stroke.color = tint ?: palette.line
                     canvas.drawRoundRect(r, 14f, 14f, stroke)
-                    val words = if (item.kind == BoardItemKind.CHECKLIST) BoardEdit.plainText(Board(items = listOf(item))) else item.text
+                    // A checklist's and an insert's words as the board's text has them; a photo,
+                    // video or sound without words shows what it is.
+                    val words = when (item.kind) {
+                        BoardItemKind.CHECKLIST -> BoardEdit.plainText(Board(items = listOf(item)))
+                        BoardItemKind.BLOCK -> BoardEdit.plainText(Board(items = listOf(item))).ifBlank { item.kind.label }
+                        else -> item.text
+                    }
                     label(canvas, words, r, text, centred = false)
                 }
             }

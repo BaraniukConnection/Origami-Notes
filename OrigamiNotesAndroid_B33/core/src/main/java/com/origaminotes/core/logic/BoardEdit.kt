@@ -4,6 +4,8 @@ import com.origaminotes.core.model.Board
 import com.origaminotes.core.model.BoardEdge
 import com.origaminotes.core.model.BoardItem
 import com.origaminotes.core.model.BoardItemKind
+import com.origaminotes.core.model.MediaKind
+import com.origaminotes.core.model.NoteBlock
 import kotlin.math.hypot
 
 /**
@@ -53,6 +55,33 @@ object BoardEdit {
         }
         return d
     }
+
+    /**
+     * Whether an insert only scales: a table, a photo or a video keeps its proportions when its
+     * size changes — it is drawn smaller or larger, never laid out again.
+     */
+    fun scalesOnly(item: BoardItem): Boolean = when (val b = item.block) {
+        is NoteBlock.Table -> true
+        is NoteBlock.Media -> b.kind != MediaKind.AUDIO
+        else -> false
+    }
+
+    /**
+     * An insert made [w] wide (at least its minimum). One that only scales keeps its proportions
+     * at once; any other keeps its height until its content, laid out again, sets it ([fitHeight]).
+     */
+    fun resizeWidth(board: Board, id: String, w: Float): Board =
+        board.copy(items = board.items.map {
+            if (it.id != id) it
+            else {
+                val width = w.coerceAtLeast(it.kind.minW)
+                if (scalesOnly(it)) it.copy(w = width, h = it.h * width / it.w) else it.copy(w = width)
+            }
+        })
+
+    /** An insert's height, as its content turned out. */
+    fun fitHeight(board: Board, id: String, h: Float): Board =
+        board.copy(items = board.items.map { if (it.id == id) it.copy(h = h.coerceAtLeast(it.kind.minH)) else it })
 
     /** Resizes [id] to at least its kind's minimum. */
     fun resize(board: Board, id: String, w: Float, h: Float): Board =
@@ -128,6 +157,7 @@ object BoardEdit {
                         else -> line
                     }
                 }
+                BoardItemKind.BLOCK -> item.block?.let { NoteBlocks.toPlainText(listOf(it)) }.orEmpty()
                 else -> item.text
             }.trim().ifBlank { null }
         }

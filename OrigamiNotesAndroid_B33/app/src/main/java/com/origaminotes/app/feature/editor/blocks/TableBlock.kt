@@ -185,7 +185,8 @@ internal fun TableBlock(block: NoteBlock.Table, actions: InsertActions) {
                                         initial = cell,
                                         onChange = { text -> change(TableEdit.setCell(current.cells, r, col, text)) },
                                         style = OxygenType.body.copy(color = c.ink),
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth(),
+                                        autoFocus = actions.autoFocus && r == 0 && col == 0
                                     )
                                 }
                             }

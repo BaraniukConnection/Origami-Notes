@@ -27,6 +27,8 @@ object BoardCodec {
                     i.color?.let { put("c", it) }
                     i.noteId?.let { put("n", it) }
                     i.parentId?.let { put("p", it) }
+                    // The block in the note codec's own form: one format for a block, wherever it is.
+                    i.block?.let { put("b", NoteBlocks.encode(listOf(it))) }
                 })
             }
         })
@@ -56,6 +58,9 @@ object BoardCodec {
             val parsed = (0 until items.length()).mapNotNull { idx ->
                 val o = items.getJSONObject(idx)
                 val kind = BoardItemKind.entries.firstOrNull { it.name == o.optString("k") } ?: return@mapNotNull null
+                val block = o.optString("b").takeIf { it.isNotBlank() }?.let { NoteBlocks.decode(it, "").firstOrNull { b -> b !is NoteBlock.Text } }
+                // An insert whose block did not survive has nothing to show.
+                if (kind == BoardItemKind.BLOCK && block == null) return@mapNotNull null
                 BoardItem(
                     id = o.optString("id").ifBlank { NoteBlock.newId() },
                     kind = kind,
@@ -65,7 +70,8 @@ object BoardCodec {
                     text = o.optString("t", ""),
                     color = if (o.has("c")) o.getInt("c") else null,
                     noteId = if (o.has("n")) o.getLong("n") else null,
-                    parentId = o.optString("p").ifBlank { null }
+                    parentId = o.optString("p").ifBlank { null },
+                    block = block
                 )
             }
             val ids = parsed.map { it.id }.toSet()
