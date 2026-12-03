@@ -248,7 +248,7 @@ private fun CodeBlock(block: NoteBlock.Code, actions: InsertActions) {
     ) {
         Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
             Column(horizontalAlignment = Alignment.End, modifier = Modifier.widthIn(min = 18.dp)) {
-                repeat(lines.coerceAtLeast(1)) { i -> Text("${i + 1}", style = style.copy(color = c.toolDivider)) }
+                repeat(lines.coerceAtLeast(1)) { i -> Text("${i + 1}", style = style.copy(color = c.toolIcon.copy(alpha = 0.5f))) }
             }
             Spacer(Modifier.width(8.dp))
             Box(Modifier.width(2.dp).fillMaxHeight().background(c.toolIcon.copy(alpha = 0.7f)))

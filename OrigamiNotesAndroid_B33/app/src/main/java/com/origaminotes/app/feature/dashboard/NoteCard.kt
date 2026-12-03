@@ -46,6 +46,13 @@ import androidx.compose.ui.unit.dp
 import com.mohamedrejeb.richeditor.model.RichTextState
 import com.mohamedrejeb.richeditor.ui.material3.RichText
 import com.origaminotes.app.ui.common.TaskPanel
+import com.origaminotes.app.feature.editor.blocks.InsertPreview
+import com.origaminotes.app.feature.editor.blocks.hasInserts
+import com.origaminotes.core.logic.NoteInserts
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clipToBounds
 import com.origaminotes.app.ui.common.noteBounds
 import com.origaminotes.app.ui.common.rectInRoot
 import com.origaminotes.app.ui.common.rememberLinkColors
@@ -137,6 +144,9 @@ fun NoteCard(
     }
 }
 
+/** How tall an ordinary card's preview of text and inserts may grow. */
+private val CardPreviewMax = 260.dp
+
 /** Preview row heights, and the gaps between rows: what "how many fit" is counted in. */
 private val TaskPreviewRow = 40.dp
 private val TaskPreviewGap = 6.dp
@@ -162,6 +172,11 @@ private fun NotePreview(
     size: PinSize? = null
 ) {
     val type = NoteType.of(note)
+    // A text note with inserts shows them too; without, the one-run preview below.
+    val insertBlocks = remember(note.blocks, note.content) {
+        if (type.holdsTasks || type.holdsCanvas) null
+        else NoteBlocks.decode(note.blocks, note.content).takeIf(::hasInserts)
+    }
     if (type.holdsCanvas) {
         CanvasPreview(note, room)
     } else if (type.holdsTasks) {
@@ -203,6 +218,35 @@ private fun NotePreview(
                     )
                 }
             }
+        }
+    } else if (insertBlocks != null) {
+        // Text and inserts in the note's order, cut off at the card's room.
+        val bodyStyle = MaterialTheme.typography.bodyMedium
+        val bodyColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+        val linkColors = rememberLinkColors()
+        // The column takes its full height and the box around it cuts it off: squeezed into the
+        // room instead, the last blocks were measured too small and drew over each other.
+        Box(Modifier.heightIn(max = room ?: CardPreviewMax).clipToBounds()) {
+        Column(
+            modifier = Modifier.wrapContentHeight(Alignment.Top, unbounded = true),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            insertBlocks.forEach { block ->
+                when (block) {
+                    is NoteBlock.Text -> if (!NoteInserts.isBlankHtml(block.html)) {
+                        val state = remember(block.html, linkColors) {
+                            RichTextState().apply {
+                                setHtml(block.html)
+                                config.linkColorFor = linkColors
+                                config.linkTextDecoration = TextDecoration.None
+                            }
+                        }
+                        RichText(state = state, style = bodyStyle.copy(color = bodyColor), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    }
+                    else -> InsertPreview(block)
+                }
+            }
+        }
         }
     } else if (note.content.isNotEmpty()) {
         val bodyStyle = MaterialTheme.typography.bodyMedium
