@@ -183,7 +183,7 @@ private fun NotePreview(
         }
         // A Task board pinned at Full shows itself: its tiles, as inside the note.
         if (layout == TaskLayout.PANELS && size == PinSize.FULL && room != null) {
-            MiniTaskBoard(ordered)
+            MiniTaskBoard(ordered, placement)
             return
         }
         val isList = layout == TaskLayout.CHECKLIST

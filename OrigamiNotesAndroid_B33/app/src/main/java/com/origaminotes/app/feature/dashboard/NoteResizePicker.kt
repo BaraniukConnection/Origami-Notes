@@ -41,6 +41,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import com.origaminotes.core.model.TaskTileSize
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -68,6 +69,28 @@ fun NoteResizePicker(
     current: PinSize,
     cardBounds: Rect,
     onSelectSize: (PinSize) -> Unit
+) = SizeBubbles(PinSize.entries, current, { it.label }, { it.icon() }, cardBounds, onSelectSize)
+
+/** The four sizes a task tile can take: the same shapes as a pinned note's. */
+fun TaskTileSize.icon(): ImageVector = when (this) {
+    TaskTileSize.SMALL -> Icons.Default.CropSquare
+    TaskTileSize.WIDE -> Icons.Default.Crop169
+    TaskTileSize.TALL -> Icons.Default.CropPortrait
+    TaskTileSize.FULL -> Icons.Default.Fullscreen
+}
+
+/**
+ * Size bubbles: one solid pane per size in a row beside [cardBounds] (below it when there is room,
+ * above when not), the current one in green. A pinned note's sizes and a task tile's.
+ */
+@Composable
+fun <T> SizeBubbles(
+    options: List<T>,
+    current: T,
+    label: (T) -> String,
+    icon: (T) -> ImageVector,
+    cardBounds: Rect,
+    onSelectSize: (T) -> Unit
 ) {
     val density = LocalDensity.current
     var visible by remember { mutableStateOf(false) }
@@ -98,10 +121,10 @@ fun NoteResizePicker(
                 .scale(scale),
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
         ) {
-            PinSize.entries.forEach { size ->
+            options.forEach { size ->
                 SizeOptionPanel(
-                    icon = size.icon(),
-                    label = size.label,
+                    icon = icon(size),
+                    label = label(size),
                     isSelected = size == current,
                     onClick = { onSelectSize(size) },
                     modifier = Modifier.weight(1f)

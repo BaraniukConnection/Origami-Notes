@@ -239,7 +239,7 @@ private fun CodeBlock(block: NoteBlock.Code, actions: InsertActions) {
     val c = OrigamiAccents.colors
     var lines by remember { mutableStateOf(block.code.lines().size) }
     val style = OxygenType.body.copy(fontFamily = FontFamily.Monospace, color = c.toolIcon)
-    val highlight = remember(c) { CodeHighlight(keyword = MarkColors[2], text = MarkColors[1], number = MarkColors[3], comment = c.toolDivider) }
+    val highlight = remember(c) { CodeHighlight(keyword = MarkColors[2], text = MarkColors[1], number = MarkColors[3], comment = MarkColors[0]) }
     Box(
         Modifier
             .fillMaxWidth()
@@ -277,12 +277,13 @@ private class CodeHighlight(val keyword: Color, val text: Color, val number: Col
         val source = text.text
         val styled = buildAnnotatedString {
             append(source)
-            fun paint(regex: Regex, color: Color) =
-                regex.findAll(source).forEach { addStyle(SpanStyle(color = color), it.range.first, it.range.last + 1) }
-            paint(NUMBER, number)
-            paint(KEYWORD, keyword)
-            paint(STRING, this@CodeHighlight.text)
-            paint(COMMENT, comment)
+            fun paint(regex: Regex, style: SpanStyle) =
+                regex.findAll(source).forEach { addStyle(style, it.range.first, it.range.last + 1) }
+            paint(NUMBER, SpanStyle(color = number))
+            paint(KEYWORD, SpanStyle(color = keyword))
+            paint(STRING, SpanStyle(color = this@CodeHighlight.text))
+            // Sage and italic: readable on the dark card, still clearly not code.
+            paint(COMMENT, SpanStyle(color = comment, fontStyle = FontStyle.Italic))
         }
         return TransformedText(styled, OffsetMapping.Identity)
     }

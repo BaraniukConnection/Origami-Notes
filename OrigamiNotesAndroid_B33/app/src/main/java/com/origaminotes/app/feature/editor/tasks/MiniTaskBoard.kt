@@ -7,6 +7,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.origaminotes.core.model.CompletedPlacement
 import com.origaminotes.core.model.NoteBlock
 import com.origaminotes.core.model.TaskTileSize
 import kotlin.math.roundToInt
@@ -18,7 +19,11 @@ import kotlin.math.roundToInt
  * does not fit is cut off at the card's edge.
  */
 @Composable
-fun MiniTaskBoard(tasks: List<NoteBlock.Task>, modifier: Modifier = Modifier) {
+fun MiniTaskBoard(
+    tasks: List<NoteBlock.Task>,
+    placement: CompletedPlacement = CompletedPlacement.DEFAULT,
+    modifier: Modifier = Modifier
+) {
     Layout(
         modifier = modifier.fillMaxSize().clipToBounds(),
         content = { tasks.forEach { TaskBoardTile(task = it, compact = true) } }
@@ -31,7 +36,7 @@ fun MiniTaskBoard(tasks: List<NoteBlock.Task>, modifier: Modifier = Modifier) {
         var left = 0
         var right = 0
         val placed = measurables.mapIndexed { i, measurable ->
-            val size = TaskTileSize.of(tasks[i])
+            val size = TaskTileSize.shown(tasks[i], placement)
             val h = row * size.rows + gap * (size.rows - 1)
             val (x, y) = when {
                 size.wide -> { val top = maxOf(left, right); left = top + h + gap; right = left; 0 to top }
@@ -41,8 +46,11 @@ fun MiniTaskBoard(tasks: List<NoteBlock.Task>, modifier: Modifier = Modifier) {
             val w = if (size.wide) width else lane
             Triple(measurable.measure(Constraints.fixed(w, h)), x, y)
         }
+        // Every tile is placed, even below the card's edge (clipToBounds cuts it off). Placing only
+        // some of what was measured breaks the lookahead pass the note-opening transition runs:
+        // "Placement happened before lookahead", a crash on tapping the card.
         layout(width, constraints.maxHeight) {
-            placed.forEach { (p, x, y) -> if (y < constraints.maxHeight) p.place(x, y) }
+            placed.forEach { (p, x, y) -> p.place(x, y) }
         }
     }
 }

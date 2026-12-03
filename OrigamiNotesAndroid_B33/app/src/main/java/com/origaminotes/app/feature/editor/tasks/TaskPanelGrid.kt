@@ -1,5 +1,9 @@
 package com.origaminotes.app.feature.editor.tasks
 
+import com.origaminotes.app.feature.dashboard.SizeBubbles
+import com.origaminotes.app.feature.dashboard.icon
+import com.origaminotes.app.ui.common.SpotlightOverlay
+import com.origaminotes.app.ui.common.showOverlay
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -108,7 +112,8 @@ internal fun TaskPanelGrid(
     @Composable
     fun Tile(task: NoteBlock.Task) {
         var bounds by remember { mutableStateOf(Rect.Zero) }
-        val size = TaskTileSize.of(task)
+        // Done and moved out of the way, a tile is drawn Small (its own size is kept).
+        val size = TaskTileSize.shown(task, completedPlacement)
         Box(
             Modifier
                 .height(heightOf(size))
@@ -160,18 +165,18 @@ internal fun TaskPanelGrid(
                         )
                     }
             )
-            OxygenDropdownMenu(expanded = sizeMenuFor == task.id, onDismissRequest = { sizeMenuFor = null }) {
-                TaskTileSize.entries.forEach { option ->
-                    val current = option == size
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                option.label,
-                                color = if (current) OrigamiAccents.colors.accentInk else OrigamiAccents.colors.ink,
-                                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal
-                            )
-                        },
-                        onClick = {
+            // Held and let go without moving: the size bubbles, as a pinned note offers its sizes.
+            if (sizeMenuFor == task.id) {
+                val dismiss = { sizeMenuFor = null }
+                showOverlay(dismiss) {
+                    SpotlightOverlay(cardBounds = bounds, onDismiss = dismiss)
+                    SizeBubbles(
+                        options = TaskTileSize.entries,
+                        current = TaskTileSize.of(task),
+                        label = { it.label },
+                        icon = { it.icon() },
+                        cardBounds = bounds,
+                        onSelectSize = { option ->
                             sizeMenuFor = null
                             onTasksChange(currentTasks.map { if (it.id == task.id) it.copy(size = option) else it })
                         }
@@ -194,7 +199,7 @@ internal fun TaskPanelGrid(
                 verticalItemSpacing = TileGap,
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
-                items(items = before, key = { it.id }, span = ::spanOf) { task ->
+                items(items = before, key = { it.id }, span = { spanOf(it, completedPlacement) }) { task ->
                     Box(Modifier.animateItem()) { Tile(task) }
                 }
                 if (before.isNotEmpty() && after.isNotEmpty()) {
@@ -204,7 +209,7 @@ internal fun TaskPanelGrid(
                         CompletedDivider(tasks.count { it.done })
                     }
                 }
-                items(items = after, key = { it.id }, span = ::spanOf) { task ->
+                items(items = after, key = { it.id }, span = { spanOf(it, completedPlacement) }) { task ->
                     Box(Modifier.animateItem()) { Tile(task) }
                 }
             }
@@ -242,5 +247,5 @@ private val TileGap = 8.dp
 /** n rows are n tiles PLUS the gaps between them, so two Smalls stacked line up with one Tall. */
 private fun heightOf(size: TaskTileSize): Dp = TileHeight * size.rows + TileGap * (size.rows - 1)
 
-private fun spanOf(task: NoteBlock.Task): StaggeredGridItemSpan =
-    if (TaskTileSize.of(task).wide) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane
+private fun spanOf(task: NoteBlock.Task, placement: CompletedPlacement): StaggeredGridItemSpan =
+    if (TaskTileSize.shown(task, placement).wide) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane

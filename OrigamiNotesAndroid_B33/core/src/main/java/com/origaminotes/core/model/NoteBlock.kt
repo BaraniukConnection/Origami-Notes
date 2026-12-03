@@ -27,6 +27,15 @@ enum class TaskTileSize(val label: String, val wide: Boolean, val rows: Int) {
 
         fun fromName(name: String?): TaskTileSize? = entries.firstOrNull { it.name == name }
 
+        /**
+         * The size a tile is drawn at on a board whose done tasks go to [placement]: a done task
+         * that moved down (or up) out of the way shrinks to Small, so finished work takes little
+         * room. Its own size stays stored — unticked, it is its old size again. Left in place, a
+         * done task keeps its size.
+         */
+        fun shown(task: NoteBlock.Task, placement: CompletedPlacement): TaskTileSize =
+            if (task.done && placement != CompletedPlacement.IN_PLACE) SMALL else of(task)
+
         /** The size a tile has: its own, or — saved before sizes — what its importance gave it. */
         fun of(task: NoteBlock.Task): TaskTileSize = task.size ?: when (task.importance) {
             TaskImportance.NORMAL -> SMALL

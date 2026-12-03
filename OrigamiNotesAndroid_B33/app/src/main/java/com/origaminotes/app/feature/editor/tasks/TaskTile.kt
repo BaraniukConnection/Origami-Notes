@@ -114,8 +114,10 @@ private val CompactInset = 4.dp
 private fun TileCheck(done: Boolean, compact: Boolean, onToggle: (() -> Unit)?) {
     val c = OrigamiAccents.colors
     val inset = if (compact) CompactInset else TileInset
-    val shape = RoundedCornerShape(TileCorner - inset)
     val box = if (compact) 14.dp else 22.dp
+    // Concentric with the tile — but never rounder than a quarter of the box, or a small one
+    // turns into a circle.
+    val shape = RoundedCornerShape(minOf(TileCorner - inset, box / 4))
     // The touch area runs right and down from the drawn box, inside the tile, so the box itself
     // stays in the corner; a miniature takes no touches and keeps the box's own size.
     Box(
