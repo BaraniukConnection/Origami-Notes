@@ -14,6 +14,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -262,6 +265,23 @@ public fun BasicRichTextEditor(
                 state.onTextFieldValueChange(it)
             },
             modifier = modifier
+                // Watches the finger on the text, nothing more: a long-press drag's selection is
+                // worked out from where it went down and where it is (RichTextState.onFinger).
+                .pointerInput(state) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull() ?: continue
+                            val start = contentPadding.calculateStartPadding(layoutDirection).toPx()
+                            val top = contentPadding.calculateTopPadding().toPx()
+                            state.onFinger(
+                                position = Offset(change.position.x - start, change.position.y - top),
+                                pressed = event.changes.any { it.pressed },
+                                down = change.changedToDownIgnoreConsumed()
+                            )
+                        }
+                    }
+                }
                 .drawRichSpanStyle(
                     richTextState = state,
                     topPadding = with(density) { contentPadding.calculateTopPadding().toPx() },

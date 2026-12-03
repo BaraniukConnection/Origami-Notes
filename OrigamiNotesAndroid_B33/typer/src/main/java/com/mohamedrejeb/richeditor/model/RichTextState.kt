@@ -81,6 +81,32 @@ public class RichTextState internal constructor(
 
     private var lastPressPosition: Offset? by mutableStateOf(null)
 
+    /** Where the finger went down in the text, and where it is now; `null` when it is up. */
+    private var fingerDown: Offset? = null
+    private var fingerNow: Offset? = null
+
+    /** The word a long-press drag started on: what its selection grows from. */
+    private var dragAnchor: TextRange? = null
+
+    /**
+     * The finger on the text, in the text layout's coordinates: [down] when it touches, [pressed]
+     * while it stays. A long-press drag's selection is worked out from these (see
+     * [selectionUnderFinger]); a handle drag happens in its own window and does not come here.
+     */
+    internal fun onFinger(position: Offset, pressed: Boolean, down: Boolean) {
+        if (down) {
+            fingerDown = position
+            dragAnchor = null
+        }
+        if (pressed) {
+            fingerNow = position
+        } else {
+            fingerDown = null
+            fingerNow = null
+            dragAnchor = null
+        }
+    }
+
     private var currentAppliedSpanStyle: SpanStyle by mutableStateOf(
         getRichSpanByTextIndex(textIndex = selection.min - 1)?.fullSpanStyle
             ?: RichSpanStyle.DefaultSpanStyle
@@ -1204,6 +1230,17 @@ public class RichTextState internal constructor(
             tempTextFieldValue.text == textFieldValue.text &&
             tempTextFieldValue.selection != textFieldValue.selection
         ) {
+            // A selection made by a finger still on the text: from the pressed word to the finger.
+            val down = fingerDown
+            val now = fingerNow
+            val layout = textLayoutResult
+            if (!newTextFieldValue.selection.collapsed && down != null && now != null && layout != null && !singleParagraphMode) {
+                val text = textFieldValue.text
+                val anchor = dragAnchor ?: wordUnderFinger(layout, down, text).also { dragAnchor = it }
+                val selection = selectionUnderFinger(layout, anchor, now, text)
+                updateTextFieldValue(textFieldValue.copy(selection = selection))
+                return
+            }
             val lastPressPosition = this.lastPressPosition
             if (lastPressPosition != null) {
                 adjustSelection(lastPressPosition, newTextFieldValue.selection)
