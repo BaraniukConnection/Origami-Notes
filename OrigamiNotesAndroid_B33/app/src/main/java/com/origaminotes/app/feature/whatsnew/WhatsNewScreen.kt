@@ -41,21 +41,27 @@ import com.origaminotes.app.ui.theme.OxygenAccent
 /** One headline feature and the sentence explaining what to do with it. */
 private data class ReleaseItem(val title: String, val detail: String)
 
+/** The release's one line about itself, under the version. */
+private const val Tagline = "One of the largest so far."
+
 private val NewForYou = listOf(
-    ReleaseItem("List note", ""),
-    ReleaseItem("Organising for pinned notes", "Change size and place how it suits you.")
+    ReleaseItem("Draw", "Express yourself on canvas."),
+    ReleaseItem("Whiteboard", "A way to organise deep thoughts."),
+    ReleaseItem("Inserts", "Now add to your text: images, video, sound, table, quote, code snippet.")
 )
 
 private val Updated = listOf(
-    ReleaseItem("Task note", "Cleared unnecessary functions. Polished visuals."),
-    ReleaseItem("Overall design language", ""),
-    ReleaseItem("Dragging", "More responsive, and clear."),
-    ReleaseItem("Widgets backend", "")
+    ReleaseItem("New design with Vision 2 [Sour Apple]", "Smooth and beautiful animations."),
+    ReleaseItem("Writing experience", "More intuitive, more comfortable."),
+    ReleaseItem("Branches", "Drag and drop on the go, without assign mode."),
+    ReleaseItem(
+        "Task note",
+        "Importance set with colour, not size. Text adapts to size changes. Change place and size by hand, in the order that suits you."
+    )
 )
 
 private val Fixes = listOf(
-    "Notes not saving on exit",
-    "Issues with text entering, editing and saving"
+    "And more fixes, QoL and small updates to make a better note app"
 )
 
 /**
@@ -89,6 +95,8 @@ fun WhatsNewScreen(onDismiss: () -> Unit) {
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
+                Spacer(Modifier.height(4.dp))
+                Text(Tagline, color = OrigamiAccents.colors.inkMuted, fontSize = 14.sp)
 
                 Spacer(Modifier.height(28.dp))
                 SectionHeading(Icons.Default.AutoAwesome, "New for you")

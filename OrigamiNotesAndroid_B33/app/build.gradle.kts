@@ -24,8 +24,8 @@ android {
         minSdk = 26
         targetSdk = 34
         // The release number: B21 → 21, so every release is a higher code than the last.
-        versionCode = 21
-        versionName = "B21 [Organise]"
+        versionCode = 33
+        versionName = "B33 [Artist]"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
