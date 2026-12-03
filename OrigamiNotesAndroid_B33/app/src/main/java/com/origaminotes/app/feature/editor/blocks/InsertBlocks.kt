@@ -264,9 +264,13 @@ private fun CodeBlock(block: NoteBlock.Code, actions: InsertActions) {
             .padding(start = 12.dp, top = 14.dp, bottom = 14.dp, end = 36.dp)
     ) {
         Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
-            Column(horizontalAlignment = Alignment.End, modifier = Modifier.widthIn(min = 18.dp)) {
-                repeat(lines.coerceAtLeast(1)) { i -> Text("${i + 1}", style = style.copy(color = c.toolIcon.copy(alpha = 0.5f))) }
-            }
+            // One text, not one per number: a single-line Text loses its line spacing, so separate
+            // numbers would drift above the code lines they belong to.
+            Text(
+                (1..lines.coerceAtLeast(1)).joinToString("\n"),
+                style = style.copy(color = c.toolIcon.copy(alpha = 0.5f), textAlign = androidx.compose.ui.text.style.TextAlign.End),
+                modifier = Modifier.widthIn(min = 18.dp)
+            )
             Spacer(Modifier.width(8.dp))
             Box(Modifier.width(2.dp).fillMaxHeight().background(c.toolIcon.copy(alpha = 0.7f)))
             Spacer(Modifier.width(10.dp))
