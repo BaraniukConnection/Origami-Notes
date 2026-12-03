@@ -1,0 +1,23 @@
+B33 [Artist]
+One of the largest so far
+
+New design with Vision 2 [Sour Apple]
+Added smooth and beautiful animations
+
+New note types:
+Draw - express yourself on canvas
+Whiteboard - a way to organise deep thoughts
+
+Text Edit:
+Updated writing experience, more intuitive, more comfortable
+Inserts - now add to your text: images, video, sound, table, quote, code snippet
+
+Branches:
+Drag and drop on the go, without assign mode
+
+Task note:
+Importance set with colour, not size
+Text adapts to size changes
+Change place and size by hand, in the order that suits you
+
+And more fixes, QoL and small updates to make a better note app

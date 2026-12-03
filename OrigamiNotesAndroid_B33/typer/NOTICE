@@ -1,0 +1,33 @@
+VDS: Typer
+
+Based on Compose Rich Editor 1.0.0-rc10
+Copyright (c) Mohamed Rejeb
+https://github.com/MohamedRejeb/compose-rich-editor
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Modified for Origami Notes. Changes from upstream rc10:
+- Merged from Kotlin Multiplatform into a single Android library module
+  (expect/actual declarations replaced with their Android implementations).
+- Removed the Markdown parser (setMarkdown/toMarkdown) and the Material 2 editor variants.
+- Links: RichTextConfig.linkColorFor picks a colour per URL; RichTextState.onLinkClick is called
+  when a link is tapped in the editor (BasicRichTextEditor), hit-tested on the glyphs (getLinkAt).
+- A selection starting, changing or ending now rebuilds the annotated string, so a background
+  applied to selected text shows as soon as the selection goes (it was hidden until the next edit).
+- The caret is kept on its line when the keyboard steps over a paragraph separator right after
+  committing a suggestion or correction (paragraph breaks reach the IME as spaces).
+- Typing right after a link that ends a line stays on that line: getOrCreateRichSpanByTextIndex
+  gives the new text its own span after the link instead of the next paragraph's first span.
+- HTML output keeps text as real UTF-8 and escapes only &, <, > and " (upstream wrote every
+  non-ASCII letter as a named entity, and spaces between entity runs were lost on reading).
+- The HTML parser keeps a space that sits between two entities or between two inline tags
+  (`<b>bold</b> <i>italic</i>`); upstream dropped it as layout whitespace.
+- After the keyboard steps over a paragraph separator in place of typing the space that follows
+  a committed suggestion, that space is typed, so the next word does not stick to it.
+- A tap snaps the caret like Keep (caretForTap): right of a line's text → the end of that text on
+  that line (upstream landed after the paragraph-separator space, i.e. at the start of the next
+  line); left of it → the line start; below the last line → the end. Upstream's adjustSelection
+  heuristic, which mixed up visual lines and paragraphs, is replaced.
+- Moving a selection no longer rebuilds the styled text unless the text has a background to hide
+  under the selection, and only spans that have a background are split for it — selections no
+  longer jump or collapse while their handles are dragged.
+- JVM regression tests in src/test (TyperRegressionTest).

@@ -6,46 +6,70 @@
 
 <p align="center">
   A folder-first notes app for Android, part of the Oxygen Theme family.<br>
-  Notes, tasks and lists in one tidy tree. No account, no cloud, no tracking: everything stays on your phone.
+  Notes, tasks, lists, drawings and whiteboards in one tidy tree. No account, no cloud, no tracking: everything stays on your phone.
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.png">
-    <img src="docs/banner.png" alt="Origami Notes: home grid, task board, folder tree and the editor, in light and dark themes">
+    <img src="docs/banner.png" alt="Origami Notes: the home grid, a whiteboard, a note with a photo and a sound recording, a drawing and a task board">
   </picture>
 </p>
 
-**Version:** B21 [Organise] · **Android:** 8.0+ (API 26) · **Status:** beta · **License:** MPL 2.0
+**Version:** B33 [Artist] · **Android:** 8.0+ (API 26) · **Status:** beta · **License:** MPL 2.0
 
 ---
+
+## What's new in B33 [Artist]
+
+One of the largest updates so far.
+
+- **New design: Vision 2 [Sour Apple]**, with smooth animations throughout
+- **Two new note types:** **Draw**, to express yourself on a canvas, and **Whiteboard**, to organise deep thoughts
+- **Writing:** a more intuitive, more comfortable editor. **Inserts** add images, video, sound, tables, quotes and code snippets right in the text
+- **Branches:** drag and drop on the go, no assign mode needed
+- **Task note:** importance shows as a colour, not a size; text adapts when a tile is resized; move and resize tiles by hand to put them in the order that suits you
+- And many more fixes, quality-of-life touches and small updates
 
 ## Why Origami Notes
 
 - **Folders come first.** Ideas live in folders, and folders live in folders, as deep as you like: *Food › From Mom › Grandma's borscht*. Search is there to help, not to replace the structure.
-- **One app for every kind of note.** A paragraph, a shopping list and a plan for the day each get an editor built for them, and they all sit side by side in the same folder.
-- **Clean, not engineered.** Material 3, one green accent, generous spacing. Formatting tools live at the bottom of the editor and stay out of the way until you need them.
-- **Yours, offline.** No sign-in and no network access. Notes are stored on the device, and a JSON export lets you take them anywhere.
+- **One app for every kind of note.** A paragraph, a shopping list, a plan for the day, a sketch and a mind map each get an editor built for them, and they all sit side by side in the same folder.
+- **Clean, not engineered.** Calm panes, one mint accent, generous spacing. Formatting lives on a small island at the bottom of the editor and stays out of the way until you need it.
+- **Yours, offline.** No sign-in and no cloud. Notes are stored on the device, and a JSON export lets you take them anywhere. The app goes online only when you add a link card, to fetch that one page's title and picture.
 
 ## Features
 
 ### Folders
 - Unlimited nesting. Folder chips across the top take you down a level; the arrow brings you back
 - **Branches**: the whole tree on one screen, with folders and notes together, collapsible at every level
-- **Assign mode**: drag notes and folders to reorder them, drop one onto another to nest it, or pull it back out
-- Pinned notes stay at the top of the grid, and you arrange them yourself: give each one a size (*Square*, *Wide*, *Tall* or *Full*) and move it where it suits you. Everything else sorts by *Last Created*, *Last Changed* or *Last Open*
+- **Drag and drop on the go**: hold a row in Branches to move it, drop it onto a folder to nest it, or pull it back out. No mode to switch on
+- Pinned notes stay at the top of the grid, and you arrange them yourself: give each one a size (*Square*, *Wide*, *Tall* or *Full*) and move it where it suits you. Cards preview what is inside, photos and drawings included. Everything else sorts by *Last Created*, *Last Changed* or *Last Open*
 - Search across titles and text
 
-### Three kinds of note
+### Five kinds of note
 Hold the **+** button to choose what you're making.
 
 | | |
 |---|---|
-| **Note** | Rich text: font size, **bold**, *italic*, underline, ~~strikethrough~~, eight text colours and highlight colours |
-| **Task** | A board of tiles. Mark a task *Normal*, *Medium* or *Critical* and its tile grows to match, so the important things are the big things |
+| **Note** | Rich text: font size, **bold**, *italic*, underline, ~~strikethrough~~, eight text colours and highlight colours, plus inserts (below) |
+| **Task** | A board of tiles. Mark a task *Normal*, *Medium* or *Critical* and its tile takes that colour. Drag tiles into your own order and pick each one's size; the text grows to fill it |
 | **List** | A quick checklist with one level of sub-items. Drag a row by its handle to move it, sideways to nest it under the row above |
+| **Draw** | A sketchpad: pen, highlighter, fill, eraser and shapes, on up to five layers |
+| **Whiteboard** | An endless canvas: shapes, text cards, checklists and containers, arrows between them, links to other notes, ink and highlighter, and the same inserts a note has |
 
 Ticked items move into a *completed* group at the bottom. In Settings you can send them to the top or leave them in place instead, separately for tasks and for lists.
+
+### Inserts
+The green **Insert** button next to the formatting island drops a block where the cursor is:
+
+- **Photo** and **Video**, shown and played right in the note. Files stay where they are; nothing is copied or uploaded
+- **Sound**: record a voice note, or add a sound file you already have
+- **Table**: type in the cells; in edit mode, drag a row or column to move it, add or delete them
+- **Quote** and **Code**: a styled quote block, and a code block with line numbers and light colouring
+- **Link card**: a web link with its page title and picture, fetched once when you add it
+
+On a whiteboard, tables, photos and videos scale in proportion when you resize them.
 
 ### Links
 - **Web links**: paste a URL and it becomes a link by itself, or attach one to any selected text
@@ -68,8 +92,10 @@ Ticked items move into a *completed* group at the bottom. In Settings you can se
 | Home | Folder | Branches | Create |
 |:-:|:-:|:-:|:-:|
 | <img src="docs/screenshots/home-light.png" width="200"> | <img src="docs/screenshots/folder-light.png" width="200"> | <img src="docs/screenshots/tree-light.png" width="200"> | <img src="docs/screenshots/create-light.png" width="200"> |
-| **Note** | **Text colour** | **Task board** | **List** |
-| <img src="docs/screenshots/editor-light.png" width="200"> | <img src="docs/screenshots/format-light.png" width="200"> | <img src="docs/screenshots/tasks-light.png" width="200"> | <img src="docs/screenshots/list-light.png" width="200"> |
+| **Note** | **Insert** | **Table and quote** | **Code** |
+| <img src="docs/screenshots/editor-light.png" width="200"> | <img src="docs/screenshots/insert-light.png" width="200"> | <img src="docs/screenshots/inserts-light.png" width="200"> | <img src="docs/screenshots/code-light.png" width="200"> |
+| **Task board** | **List** | **Draw** | **Whiteboard** |
+| <img src="docs/screenshots/tasks-light.png" width="200"> | <img src="docs/screenshots/list-light.png" width="200"> | <img src="docs/screenshots/draw-light.png" width="200"> | <img src="docs/screenshots/board-light.png" width="200"> |
 
 <details>
 <summary><b>Dark theme</b></summary>
@@ -77,8 +103,10 @@ Ticked items move into a *completed* group at the bottom. In Settings you can se
 | Home | Folder | Branches | Create |
 |:-:|:-:|:-:|:-:|
 | <img src="docs/screenshots/home-dark.png" width="200"> | <img src="docs/screenshots/folder-dark.png" width="200"> | <img src="docs/screenshots/tree-dark.png" width="200"> | <img src="docs/screenshots/create-dark.png" width="200"> |
-| **Note** | **Text colour** | **Task board** | **List** |
-| <img src="docs/screenshots/editor-dark.png" width="200"> | <img src="docs/screenshots/format-dark.png" width="200"> | <img src="docs/screenshots/tasks-dark.png" width="200"> | <img src="docs/screenshots/list-dark.png" width="200"> |
+| **Note** | **Insert** | **Table and quote** | **Code** |
+| <img src="docs/screenshots/editor-dark.png" width="200"> | <img src="docs/screenshots/insert-dark.png" width="200"> | <img src="docs/screenshots/inserts-dark.png" width="200"> | <img src="docs/screenshots/code-dark.png" width="200"> |
+| **Task board** | **List** | **Draw** | **Whiteboard** |
+| <img src="docs/screenshots/tasks-dark.png" width="200"> | <img src="docs/screenshots/list-dark.png" width="200"> | <img src="docs/screenshots/draw-dark.png" width="200"> | <img src="docs/screenshots/board-dark.png" width="200"> |
 
 </details>
 
@@ -93,11 +121,8 @@ Ticked items move into a *completed* group at the bottom. In Settings you can se
 
 ## Roadmap
 
-Origami Notes is in active development. Next on the list, in roughly this order:
+Origami Notes is in active development. Next on the list:
 
-- **Whiteboard**: a freeform canvas with shapes, marker, highlighter, eraser and links to other notes
-- **Drawing**: a quick sketchpad with pen, highlighter, fill, eraser and up to five layers
-- **Inserts inside any note**: image, video, voice recording, table, web link card, code block and quote block
 - **Note backgrounds**: a custom colour or a preset pattern
 - **Sync, if you want it**: optional backup to a cloud you choose (Google Drive, OneDrive, Dropbox, Nextcloud or your own server). It will always stay off by default
 
@@ -105,45 +130,44 @@ The app is and will stay free and open source, and so will its export format.
 
 ## Install
 
-Download [`releases/OrigamiNotes-B21.apk`](releases/OrigamiNotes-B21.apk), open it on your phone and allow installing from this source when Android asks.
+Download [`releases/OrigamiNotes-B33.apk`](releases/OrigamiNotes-B33.apk), open it on your phone and allow installing from this source when Android asks.
 
-Coming from B18? B21 is signed with a new key, so it does not install over it: in B18 go to **Settings → Export notes**, uninstall, install B21 and **Import** the file. Later releases update in place.
+Coming from B21? B33 installs right over it and keeps your notes. Coming from B18? It was signed with an older key: in B18 go to **Settings → Export notes**, uninstall, install B33 and **Import** the file.
 
 ## Build from source
 
 You need JDK 17 or 21 (Gradle 8.13 does not run on newer ones) and the Android SDK (platform 34).
 
 ```bash
-cd OrigamiNotesAndroid
+cd OrigamiNotesAndroid_B33
 ./gradlew :app:assembleDebug
 ```
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ```bash
-./gradlew :app:testDebugUnitTest
+./gradlew :core:testDebugUnitTest :typer:testDebugUnitTest
 ```
 
-75 unit tests cover the note block model (rich text, tasks and the plain-text copy), list nesting, note types and URL detection; 10 more cover the text editor (`./gradlew :typer:testDebugUnitTest`).
+140 unit tests cover the data rules: note blocks and inserts, tasks and lists, folder trees, drawings and whiteboards, tables, link previews and backups. 20 more cover the text editor.
 
 ## Under the hood
 
-- **Kotlin**, **Jetpack Compose** and **Material 3**, themed with Vision DesignSystem colours and Manrope
+- **Kotlin**, **Jetpack Compose** and **Material 3**, styled with Vision DesignSystem 2 colours and Manrope
 - **Room** for folders and notes, **DataStore** for settings, **Glance** for the widgets
-- **VDS: Typer**, the text editor: our own copy of Compose Rich Editor (module `typer/`), with fixes for keyboard autocorrect, highlights and links
-- **The block model:** a note's body is a list of blocks (rich text or task) stored as JSON. Next to it the app keeps a plain-text copy, so search, card previews, widgets and export never have to parse the blocks.
+- **VDS: Typer**, the text editor: our own copy of Compose Rich Editor (module `typer/`), with fixes for keyboard autocorrect, highlights, links and selection that follows the finger
+- **The block model:** a note's body is a list of blocks (rich text, task, quote, code, table, link card or media) stored as JSON. Next to it the app keeps a plain-text copy, so search, card previews, widgets and export never have to parse the blocks. Drawings and whiteboards keep their own canvas format in the same column.
 - **One place to add a note type:** each kind of note (`NoteType`) declares what its body is made of and how its tasks are laid out. The creation menu, editor, card previews, tree icons and widgets all read from it.
 
 ```
-OrigamiNotesAndroid/app/src/main/java/com/origaminotes/app/
-├── data/        Room entities and DAOs, note blocks, note types, repository
-├── ui/
-│   ├── screens/     editor, settings, what's new
-│   ├── components/  note grid, folder tree, task board and checklist, editor toolbar
-│   └── theme/       Oxygen colours and typography
-└── widget/      Glance widgets: tasks, one note, one folder
+OrigamiNotesAndroid_B33/
+├── core/    no UI: the data model, the rules (blocks, inserts, boards, drawings, folder trees,
+│            backups) with their unit tests, Room and the repositories
+├── app/     the screens, one folder per area (feature/home, dashboard, branches, editor, draw,
+│            board, canvas, settings, whatsnew), shared composables, widgets and navigation
+└── typer/   VDS: Typer, the rich-text engine (see typer/NOTICE)
 
-OrigamiNotesAndroid/typer/   VDS: Typer, the rich-text engine (see typer/NOTICE)
+OrigamiNotesAndroid/   B21, kept for reference
 ```
 
 ## License

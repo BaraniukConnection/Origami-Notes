@@ -39,9 +39,45 @@ OrigamiNotesAndroid/gradle/**
 !OrigamiNotesAndroid/gradle/wrapper/gradle-wrapper.properties
 !OrigamiNotesAndroid/gradle/wrapper/gradle-wrapper.jar
 
+# OrigamiNotesAndroid_B33 — the refactored project (B33): :app, :core, :typer
+!OrigamiNotesAndroid_B33/
+OrigamiNotesAndroid_B33/**
+!OrigamiNotesAndroid_B33/app/
+OrigamiNotesAndroid_B33/app/**
+!OrigamiNotesAndroid_B33/app/src/
+OrigamiNotesAndroid_B33/app/src/**
+!OrigamiNotesAndroid_B33/app/src/**
+!OrigamiNotesAndroid_B33/app/build.gradle.kts
+!OrigamiNotesAndroid_B33/app/proguard-rules.pro
+# VDS: Typer — the vendored rich-text engine, with its license and notice
+!OrigamiNotesAndroid_B33/typer/
+OrigamiNotesAndroid_B33/typer/**
+!OrigamiNotesAndroid_B33/typer/src/
+!OrigamiNotesAndroid_B33/typer/src/**
+!OrigamiNotesAndroid_B33/typer/build.gradle.kts
+!OrigamiNotesAndroid_B33/typer/LICENSE
+!OrigamiNotesAndroid_B33/typer/NOTICE
+!OrigamiNotesAndroid_B33/build.gradle.kts
+!OrigamiNotesAndroid_B33/gradle.properties
+!OrigamiNotesAndroid_B33/settings.gradle.kts
+!OrigamiNotesAndroid_B33/gradlew
+!OrigamiNotesAndroid_B33/gradlew.bat
+!OrigamiNotesAndroid_B33/gradle/
+OrigamiNotesAndroid_B33/gradle/**
+!OrigamiNotesAndroid_B33/gradle/wrapper/
+!OrigamiNotesAndroid_B33/gradle/wrapper/gradle-wrapper.properties
+!OrigamiNotesAndroid_B33/gradle/wrapper/gradle-wrapper.jar
+!OrigamiNotesAndroid_B33/gradle/libs.versions.toml
+!OrigamiNotesAndroid_B33/core/
+OrigamiNotesAndroid_B33/core/**
+!OrigamiNotesAndroid_B33/core/src/
+!OrigamiNotesAndroid_B33/core/src/**
+!OrigamiNotesAndroid_B33/core/build.gradle.kts
+
 # APK release
 !releases/
 !releases/*.apk
+!releases/*.txt
 
 # Never include
 OrigamiNotesAndroid/local.properties
@@ -49,3 +85,7 @@ OrigamiNotesAndroid/.gradle/
 OrigamiNotesAndroid/build/
 OrigamiNotesAndroid/app/build/
 OrigamiNotesAndroid/**/.DS_Store
+OrigamiNotesAndroid_B33/local.properties
+OrigamiNotesAndroid_B33/.gradle/
+OrigamiNotesAndroid_B33/build/
+OrigamiNotesAndroid_B33/**/build/
