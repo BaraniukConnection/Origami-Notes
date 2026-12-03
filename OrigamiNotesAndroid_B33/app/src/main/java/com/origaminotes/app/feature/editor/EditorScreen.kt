@@ -468,7 +468,6 @@ internal fun FormattingToolbar(
         onPickHighlight = { color -> pickColor(color, formatState.highlightColor) { SpanStyle(background = it) } },
         onLinkNote = onLinkNote,
         onLinkWeb = onLinkWeb,
-        onInsert = onInsert,
-        modifier = Modifier.height(52.dp)
+        onInsert = onInsert
     )
 }

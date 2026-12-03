@@ -1,6 +1,11 @@
 package com.origaminotes.app.feature.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import com.origaminotes.app.ui.common.Fill
+import com.origaminotes.app.ui.common.pane
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,11 +80,12 @@ data class EditorFormatState(
 private val FormatPalette = MarkColors
 
 /**
- * Formatting bar that sits directly above the keyboard: a solid `tool` strip, dark in both themes
- * (Vision 2 SourApple keeps mobile tool strips and their menus solid — no glass).
+ * The formatting island, floating above the keyboard: the text tools on a solid `surface` pill in
+ * the theme's own colour (light in light, dark in dark — Vision 2 SourApple, no glass), and Insert
+ * on a green disc at the right end.
  *
- * Scrolls horizontally: nine controls do not fit across a phone at a comfortable touch size,
- * and shrinking them below 40dp would break the minimum tap target.
+ * The pill scrolls sideways: the text tools do not fit across a phone at a comfortable touch
+ * size, and shrinking them below 40dp would break the minimum tap target.
  */
 @Composable
 fun EditorToolbar(
@@ -102,32 +108,27 @@ fun EditorToolbar(
     var highlightMenuOpen by remember { mutableStateOf(false) }
     var insertMenuOpen by remember { mutableStateOf(false) }
 
+    // Two pieces, as the Home island is: the text tools in a `surface` pill that scrolls inside
+    // itself, and Insert on its own green disc at the right end.
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(OrigamiAccents.colors.tool)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+    Row(
+        modifier = Modifier
+            .weight(1f)
+            .height(IslandHeight)
+            .pane(Fill.surface, CircleShape)
+            .clip(CircleShape)
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         // Wide enough that the active-state rounded square never touches its neighbour.
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // ── Insert: first, so it is never scrolled out of sight ─────────────
-        Box {
-            ToolbarButton(Icons.Default.Widgets, "Insert", insertMenuOpen, onClick = { insertMenuOpen = true })
-            OxygenDropdownMenu(expanded = insertMenuOpen, onDismissRequest = { insertMenuOpen = false }) {
-                InsertKind.entries.forEach { kind ->
-                    DropdownMenuItem(
-                        text = { Text(kind.label) },
-                        leadingIcon = { Icon(kind.icon, contentDescription = null, tint = OrigamiAccents.ink) },
-                        onClick = { insertMenuOpen = false; onInsert(kind) }
-                    )
-                }
-            }
-        }
-
-        ToolbarDivider()
-
         // ── Size ────────────────────────────────────────────────────────────
         Box {
             ToolbarButton(
@@ -205,7 +206,34 @@ fun EditorToolbar(
         ToolbarButton(Icons.Default.AddLink, "Link to note", false, onClick = onLinkNote)
         ToolbarButton(Icons.Default.Language, "Link to web page", false, onClick = onLinkWeb)
     }
+
+        // ── Insert, the right end ───────────────────────────────────────────
+        Box {
+            Box(
+                modifier = Modifier
+                    .size(IslandHeight)
+                    .pane(Fill.accent, CircleShape)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = { insertMenuOpen = true }),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Widgets, contentDescription = "Insert", tint = OrigamiAccents.onAccent, modifier = Modifier.size(24.dp))
+            }
+            OxygenDropdownMenu(expanded = insertMenuOpen, onDismissRequest = { insertMenuOpen = false }) {
+                InsertKind.entries.forEach { kind ->
+                    DropdownMenuItem(
+                        text = { Text(kind.label) },
+                        leadingIcon = { Icon(kind.icon, contentDescription = null, tint = OrigamiAccents.ink) },
+                        onClick = { insertMenuOpen = false; onInsert(kind) }
+                    )
+                }
+            }
+        }
+    }
 }
+
+/** The island's height: the tools' pill and the Insert disc. */
+private val IslandHeight = 54.dp
 
 @Composable
 private fun ToolbarButton(
@@ -215,22 +243,23 @@ private fun ToolbarButton(
     swatch: Color? = null,
     onClick: () -> Unit
 ) {
-    val tools = OrigamiAccents.colors
+    val c = OrigamiAccents.colors
     IconButton(
         onClick = onClick,
         modifier = Modifier
             .size(42.dp)
             .background(
-                color = if (active) tools.toolActive else Color.Transparent,
+                color = if (active) c.accentSoft else Color.Transparent,
                 shape = RoundedCornerShape(10.dp) // radius-sm
             )
     ) {
         Box(contentAlignment = Alignment.BottomCenter) {
-            // tool-icon idle, accent on tool-active: both read on the dark strip in either theme.
+            // On the `surface` island: `ink` idle, `accent-ink` on `accent-soft` when on — the icon
+            // changes as well as the fill, so the state never rests on the fill alone.
             Icon(
                 icon,
                 contentDescription = label,
-                tint = if (active) OxygenAccent else tools.toolIcon,
+                tint = if (active) c.accentInk else c.ink,
                 modifier = Modifier.size(21.dp)
             )
             // A chosen colour shows as a bar under the icon, not as the icon's tint: several
@@ -254,7 +283,7 @@ private fun ToolbarDivider() {
             .padding(horizontal = 4.dp)
             .width(1.dp)
             .height(22.dp)
-            .background(OrigamiAccents.colors.toolDivider)
+            .background(OrigamiAccents.colors.line)
     )
 }
 
