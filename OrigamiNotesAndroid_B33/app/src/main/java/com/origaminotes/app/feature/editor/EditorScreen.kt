@@ -1,6 +1,17 @@
 package com.origaminotes.app.feature.editor
 
 import android.Manifest
+import com.mohamedrejeb.richeditor.model.LinkSpan
+import com.origaminotes.core.logic.UrlDetector
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.origaminotes.app.ui.common.OxygenDropdownMenu
+import com.origaminotes.core.logic.NoteBlocks
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -126,7 +137,11 @@ private fun WritingEditor(
 
     var showNotePicker by remember { mutableStateOf(false) }
     var showWebLinkDialog by remember { mutableStateOf(false) }
-    var pendingLinkUrl by remember { mutableStateOf<String?>(null) }
+    // A tapped link waiting on its dialog, and a link being edited.
+    var pendingLink by remember { mutableStateOf<PendingLink?>(null) }
+    var editingLink by remember { mutableStateOf<EditingLink?>(null) }
+    // The note picker is choosing a new target for [editingLink], not inserting a link.
+    var pickingForEdit by remember { mutableStateOf(false) }
 
     fun saveNote() {
         val current = textStates.snapshot(viewModel.blocks)
@@ -153,10 +168,44 @@ private fun WritingEditor(
     val focusManager = LocalFocusManager.current
     val uriHandler = LocalUriHandler.current
 
+    val clipboard = LocalClipboardManager.current
+    val appContext = LocalContext.current
+
+    /**
+     * Android 13+ confirms a copy itself; before that the user would see nothing happen, so a
+     * toast says so.
+     */
+    fun copyToClipboard(text: String) {
+        clipboard.setText(AnnotatedString(text))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            Toast.makeText(appContext, "Note copied", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun followLink(url: String) {
         saveNote()
         val noteTarget = NoteBlock.noteIdFrom(url)
         if (noteTarget != null) onOpenNote(noteTarget) else uriHandler.openUri(url)
+    }
+
+    /** Every tap on a link in the note's text or a task's description comes through here. */
+    fun onTextLinkTap(state: RichTextState, url: String) {
+        if (settings.confirmLinkOpen) pendingLink = PendingLink(url, state, state.tappedLink)
+        else followLink(url)
+    }
+
+    fun startEditing(state: RichTextState, link: LinkSpan) {
+        editingLink = EditingLink(state, link, link.text, link.url)
+    }
+
+    /**
+     * The toolbar's web-link button: with the caret on a link it edits that link — the way in when
+     * links open without asking — otherwise it adds one.
+     */
+    fun onWebLinkButton() {
+        val state = focusedState ?: return
+        val link = state.linkAtCaret
+        if (link != null) startEditing(state, link) else showWebLinkDialog = true
     }
 
     // ── Inserts ─────────────────────────────────────────────────────────────
@@ -195,7 +244,7 @@ private fun WritingEditor(
     val insertActions = InsertActions(
         onChange = viewModel::updateBlock,
         onRemove = ::removeInsert,
-        onOpenUrl = { url -> if (settings.confirmLinkOpen) pendingLinkUrl = url else followLink(url) },
+        onOpenUrl = { url -> if (settings.confirmLinkOpen) pendingLink = PendingLink(url) else followLink(url) },
         linkPreviewDir = linkPreviewDir,
         isFetching = { it in viewModel.fetchingLinks }
     )
@@ -217,14 +266,17 @@ private fun WritingEditor(
                             tint = if (viewModel.isPinned) OrigamiAccents.ink else MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    if (viewModel.canDelete) {
-                        IconButton(onClick = {
+                    NoteMenu(
+                        canDelete = viewModel.canDelete,
+                        onCopy = {
+                            val current = textStates.snapshot(viewModel.blocks)
+                            copyToClipboard(NoteBlocks.copyText(viewModel.title, textStates.plainText(current)))
+                        },
+                        onDelete = {
                             viewModel.delete()
                             onNavigateBack()
-                        }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete")
                         }
-                    }
+                    )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface // Match editor background
@@ -240,7 +292,7 @@ private fun WritingEditor(
                 FormattingToolbar(
                     focusedState = focusedState,
                     onLinkNote = { if (focusedState != null) showNotePicker = true },
-                    onLinkWeb = { if (focusedState != null) showWebLinkDialog = true },
+                    onLinkWeb = ::onWebLinkButton,
                     onInsert = ::startInsert
                 )
             }
@@ -287,8 +339,8 @@ private fun WritingEditor(
                     links = TaskCardLinks(
                         onEditorFocus = { taskDescription = it },
                         onLinkNote = { if (focusedState != null) showNotePicker = true },
-                        onLinkWeb = { if (focusedState != null) showWebLinkDialog = true },
-                        onLinkTap = { url -> if (settings.confirmLinkOpen) pendingLinkUrl = url else followLink(url) }
+                        onLinkWeb = ::onWebLinkButton,
+                        onLinkTap = ::onTextLinkTap
                     ),
                     modifier = Modifier.weight(1f)
                 )
@@ -311,9 +363,7 @@ private fun WritingEditor(
                                         states = textStates,
                                         // Every link tap funnels through here: ask first unless
                                         // the user opted out.
-                                        onLinkTap = { url ->
-                                            if (settings.confirmLinkOpen) pendingLinkUrl = url else followLink(url)
-                                        }
+                                        onLinkTap = ::onTextLinkTap
                                     )
                                     // Tasks only occur in a task-list note, handled above.
                                     is NoteBlock.Task -> Unit
@@ -343,13 +393,38 @@ private fun WritingEditor(
             notes = allNotes,
             excludeNoteId = viewModel.linkExcludedNoteId,
             onSelect = { target ->
-                focusedState?.insertLink(
-                    url = NoteBlock.linkTo(target.id),
-                    fallbackLabel = target.title.ifBlank { "Untitled" }
-                )
+                val editing = editingLink
+                if (pickingForEdit && editing != null) {
+                    editingLink = editing.copy(url = NoteBlock.linkTo(target.id))
+                } else {
+                    focusedState?.insertLink(
+                        url = NoteBlock.linkTo(target.id),
+                        fallbackLabel = target.title.ifBlank { "Untitled" }
+                    )
+                }
                 showNotePicker = false
+                pickingForEdit = false
             },
-            onDismiss = { showNotePicker = false }
+            onDismiss = { showNotePicker = false; pickingForEdit = false }
+        )
+    }
+
+    // Hidden, not dropped, while the note picker chooses its new target.
+    editingLink?.takeIf { !showNotePicker }?.let { editing ->
+        val noteId = NoteBlock.noteIdFrom(editing.url)
+        val allNotes by viewModel.allNotes.collectAsState()
+        EditLinkDialog(
+            text = editing.text,
+            onTextChange = { editingLink = editing.copy(text = it) },
+            url = editing.url,
+            onUrlChange = { editingLink = editing.copy(url = it) },
+            noteTitle = noteId?.let { id -> allNotes.firstOrNull { it.id == id }?.title.orEmpty() },
+            onChangeNote = { pickingForEdit = true; showNotePicker = true },
+            onSave = { text, url ->
+                editing.state.replaceLink(editing.link, text.trim(), url)
+                editingLink = null
+            },
+            onDismiss = { editingLink = null }
         )
     }
 
@@ -367,16 +442,29 @@ private fun WritingEditor(
         )
     }
 
-    pendingLinkUrl?.let { url ->
+    pendingLink?.let { pending ->
+        val state = pending.state
+        val link = pending.link
         ConfirmOpenLinkDialog(
-            url = url,
-            isNoteLink = NoteBlock.noteIdFrom(url) != null,
+            url = pending.url,
+            isNoteLink = NoteBlock.noteIdFrom(pending.url) != null,
             onConfirm = { dontAskAgain ->
                 if (dontAskAgain) viewModel.stopConfirmingLinks()
-                pendingLinkUrl = null
-                followLink(url)
+                pendingLink = null
+                followLink(pending.url)
             },
-            onDismiss = { pendingLinkUrl = null }
+            onDismiss = { pendingLink = null },
+            onEdit = if (state != null && link != null) {
+                { pendingLink = null; startEditing(state, link) }
+            } else null,
+            onRemove = if (state != null && link != null) {
+                {
+                    pendingLink = null
+                    // A bare address would be linked again at once by the auto-linker: it goes.
+                    if (UrlDetector.isBareAddress(link.text)) state.removeTextRange(link.range)
+                    else state.unlink(link)
+                }
+            } else null
         )
     }
 }
@@ -430,3 +518,37 @@ internal fun FormattingToolbar(
         onInsert = onInsert
     )
 }
+
+/**
+ * The note's ⋮ menu in the top bar (B38): Copy, which takes the whole note — inserts too — as
+ * plain text, and Delete. Both used to need their own way in; Delete was a bare icon.
+ */
+@Composable
+private fun NoteMenu(canDelete: Boolean, onCopy: () -> Unit, onDelete: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Default.MoreVert, contentDescription = "Note menu")
+        }
+        OxygenDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Copy note") },
+                leadingIcon = { Icon(Icons.Default.ContentCopy, null, tint = OrigamiAccents.ink) },
+                onClick = { open = false; onCopy() }
+            )
+            if (canDelete) {
+                DropdownMenuItem(
+                    text = { Text("Delete", color = OrigamiAccents.colors.dangerInk) },
+                    leadingIcon = { Icon(Icons.Default.Delete, null, tint = OrigamiAccents.colors.dangerInk) },
+                    onClick = { open = false; onDelete() }
+                )
+            }
+        }
+    }
+}
+
+/** A tapped link waiting on its dialog. [state] and [link] are set for a link in editable text. */
+private data class PendingLink(val url: String, val state: RichTextState? = null, val link: LinkSpan? = null)
+
+/** A link being edited: where it is, and the dialog's current text and address. */
+private data class EditingLink(val state: RichTextState, val link: LinkSpan, val text: String, val url: String)

@@ -305,4 +305,22 @@ class NoteBlocksTest {
         assertEquals(listOf("a", "b", "c"),
             NoteBlocks.previewTasks(tasks, TaskLayout.CHECKLIST, CompletedPlacement.IN_PLACE, 0).map { it.id })
     }
+
+    @Test fun `copied text is the title, an empty line, then the body`() {
+        assertEquals("Trip\n\nPack\nfun main() {}", NoteBlocks.copyText(" Trip ", "Pack\nfun main() {}\n"))
+    }
+
+    @Test fun `copied text leaves out a missing title or body`() {
+        assertEquals("Pack", NoteBlocks.copyText("", "Pack"))
+        assertEquals("Trip", NoteBlocks.copyText("Trip", "  "))
+    }
+
+    @Test fun `copied text keeps the text of inserts`() {
+        val blocks = listOf(
+            NoteBlock.Text(id = "a", html = "Before"),
+            NoteBlock.Code(id = "b", code = "val x = 1"),
+            NoteBlock.Text(id = "c", html = "After")
+        )
+        assertEquals("T\n\nBefore\nval x = 1\nAfter", NoteBlocks.copyText("T", NoteBlocks.toPlainText(blocks)))
+    }
 }

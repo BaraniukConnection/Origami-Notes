@@ -1,14 +1,17 @@
 package com.origaminotes.app.feature.editor
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -40,6 +43,7 @@ import com.origaminotes.app.ui.common.OxygenDialog
 import com.origaminotes.app.ui.common.dialogFieldColors
 import com.origaminotes.app.ui.theme.OrigamiAccents
 import com.origaminotes.app.ui.theme.OxygenAccent
+import com.origaminotes.app.ui.theme.OxygenType
 import com.origaminotes.core.logic.normalizeUrl
 
 /** Prompts for a web address to attach to the current selection. */
@@ -94,15 +98,20 @@ fun WebLinkDialog(
 }
 
 /**
- * Confirmation shown before following a link, with an opt-out. The opt-out is reversible from
- * Settings, so a user who ticks it by reflex is not stuck with it.
+ * What a tapped link offers: Open, and — for a link in the note's own text — Edit and Remove
+ * (B38). Open has an opt-out; it is reversible from Settings, so a user who ticks it by reflex is
+ * not stuck with it. With the opt-out on, the same Edit is reached from the toolbar's link button.
+ *
+ * No Cancel: three actions already fill the row, and a tap outside or Back closes it.
  */
 @Composable
 fun ConfirmOpenLinkDialog(
     url: String,
     isNoteLink: Boolean,
     onConfirm: (dontAskAgain: Boolean) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onEdit: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null
 ) {
     var dontAskAgain by remember { mutableStateOf(false) }
 
@@ -145,6 +154,90 @@ fun ConfirmOpenLinkDialog(
         },
         confirmButton = {
             OxygenButton("Open", { onConfirm(dontAskAgain) }, ButtonVariant.Primary)
+        },
+        dismissButton = {
+            if (onEdit == null && onRemove == null) {
+                DialogCancelButton(onDismiss)
+            } else {
+                if (onRemove != null) OxygenButton("Remove", onRemove, ButtonVariant.Danger)
+                if (onEdit != null) OxygenButton("Edit", onEdit, ButtonVariant.Quiet)
+            }
+        }
+    )
+}
+
+/**
+ * Edits a link that is already in the text (B38): the words it reads and where it points. A web
+ * link's address is a field; a note link names its note, with Change to pick another.
+ *
+ * The values live with the caller, so they survive the note picker opening over this dialog.
+ */
+@Composable
+fun EditLinkDialog(
+    text: String,
+    onTextChange: (String) -> Unit,
+    url: String,
+    onUrlChange: (String) -> Unit,
+    /** The linked note's title for a note link; null for a web link. */
+    noteTitle: String?,
+    onChangeNote: () -> Unit,
+    onSave: (text: String, url: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isNoteLink = noteTitle != null
+    val trimmedUrl = url.trim()
+    val urlValid = isNoteLink || (trimmedUrl.contains('.') && !trimmedUrl.contains(' '))
+    val valid = text.isNotBlank() && urlValid
+
+    OxygenDialog(
+        onDismissRequest = onDismiss,
+        title = { DialogTitle("Edit Link") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = onTextChange,
+                    label = { Text("Text") },
+                    singleLine = true,
+                    colors = dialogFieldColors(),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (isNoteLink) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Description, null, tint = OrigamiAccents.ink, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            noteTitle.orEmpty().ifBlank { "Untitled" },
+                            style = OxygenType.body,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OxygenButton("Change", onChangeNote, ButtonVariant.Quiet)
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = onUrlChange,
+                        label = { Text("Address") },
+                        leadingIcon = { Icon(Icons.Default.Language, null, tint = OrigamiAccents.ink) },
+                        singleLine = true,
+                        colors = dialogFieldColors(),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            OxygenButton(
+                text = "Save",
+                onClick = { if (valid) onSave(text, if (isNoteLink) url else normalizeUrl(trimmedUrl)) },
+                variant = ButtonVariant.Primary,
+                enabled = valid
+            )
         },
         dismissButton = { DialogCancelButton(onDismiss) }
     )

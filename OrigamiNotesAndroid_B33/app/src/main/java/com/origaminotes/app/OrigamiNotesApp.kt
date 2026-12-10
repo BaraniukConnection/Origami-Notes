@@ -33,7 +33,7 @@ fun OrigamiNotesApp(
     // up is still on the back stack when it is dismissed.
     val navController = rememberNavController()
 
-    OrigamiNotesTheme(darkTheme = settings.darkTheme) {
+    OrigamiNotesTheme(darkTheme = settings.darkTheme, darkStyle = settings.darkStyle) {
     // Every dialog of the app is drawn here, over the screens, so it can be glass over them.
     DialogHost {
         val appVersion = stringResource(R.string.app_version)

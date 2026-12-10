@@ -272,6 +272,14 @@ object NoteBlocks {
             }
         }.trim()
 
+    /**
+     * The whole note as one piece of text for the clipboard (B38): the title, an empty line, then
+     * [body] — the plain mirror, which already holds every insert's own text. A note without a
+     * title is just its body.
+     */
+    fun copyText(title: String, body: String): String =
+        listOf(title.trim(), body.trim()).filter { it.isNotEmpty() }.joinToString("\n\n")
+
     /** 24-hour `H:MM`, matching the labels down the side of the day grid. */
     fun formatTime(minuteOfDay: Int): String {
         val m = minuteOfDay.coerceIn(0, DAY_MINUTES)

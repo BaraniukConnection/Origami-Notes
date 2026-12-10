@@ -8,6 +8,7 @@ import com.origaminotes.core.data.AppSettings
 import com.origaminotes.core.data.NotesRepository
 import com.origaminotes.core.data.SettingsRepository
 import com.origaminotes.core.model.CompletedPlacement
+import com.origaminotes.core.model.DarkStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,8 @@ class SettingsViewModel(
     val settings: StateFlow<AppSettings> = settingsRepository.settings
 
     fun setDarkTheme(dark: Boolean) = write("save the theme") { settingsRepository.setDarkTheme(dark) }
+
+    fun setDarkStyle(style: DarkStyle) = write("save the dark style") { settingsRepository.setDarkStyle(style) }
 
     /** Links ask before opening again — the way back from "Don't ask again". */
     fun resetLinkConfirm() = write("save the link setting") { settingsRepository.setConfirmLinkOpen(true) }

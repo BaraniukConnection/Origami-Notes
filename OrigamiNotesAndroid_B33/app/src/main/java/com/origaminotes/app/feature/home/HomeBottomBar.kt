@@ -11,12 +11,14 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -96,6 +98,14 @@ internal object IslandSize {
     val PressedPillCorner = 16.dp
     val PressedDiscCorner = 24.dp
 
+    /**
+     * The selected tab's bar under its icon (B38): `accent`, `radius-full`. An Origami addition —
+     * the colour of the icon alone was too quiet to tell which screen is open.
+     */
+    val IndicatorWidth = 22.dp
+    val IndicatorHeight = 4.dp
+    val IndicatorGap = 4.dp
+
     /** Tab icons dip to this while pressed. */
     const val PressedIconScale = 0.9f
 }
@@ -110,8 +120,8 @@ val IslandHeight: Dp = IslandSize.CreateDisc
  * A connected button group (M3 Expressive): the pressed pill widens and squares off and the other
  * pill gives way by as much, so the island's footprint never changes; on `spring-lively-fast`.
  *
- * A selected tab never relies on its fill alone: its icon turns `accent-ink`, and the Dashboard
- * tab's grid fills in (outlined only while idle, as the design system asks of a first tab).
+ * A selected tab never relies on its fill alone: its icon turns `accent-ink`, a short `accent` bar
+ * sits under it, and the Dashboard tab's grid fills in (outlined only while idle).
  *
  * [bubblesOpen]: the create bubbles are showing — the disc stays a soft square and + turns into ×.
  */
@@ -219,6 +229,11 @@ private fun RowScope.TabPill(
     val iconScale by animateFloatAsState(
         if (pressed) IslandSize.PressedIconScale else 1f, motion.livelyFast(), label = "pillIcon"
     )
+    // The selected tab's bar grows out from the middle; an idle tab keeps the room for it, so the
+    // icon never jumps.
+    val indicatorWidth by animateDpAsState(
+        if (selected) IslandSize.IndicatorWidth else 0.dp, motion.spatial(), label = "pillIndicator"
+    )
     val shape = RoundedCornerShape(corner)
     Box(
         modifier = Modifier
@@ -231,12 +246,21 @@ private fun RowScope.TabPill(
             .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            icon,
-            contentDescription = label,
-            tint = if (selected) c.accentInk else c.inkMuted,
-            modifier = Modifier.size(IslandSize.TabIcon).scale(iconScale)
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = if (selected) c.accentInk else c.inkMuted,
+                modifier = Modifier.size(IslandSize.TabIcon).scale(iconScale)
+            )
+            Spacer(Modifier.height(IslandSize.IndicatorGap))
+            Box(
+                Modifier
+                    .width(indicatorWidth)
+                    .height(IslandSize.IndicatorHeight)
+                    .background(c.accent, CircleShape)
+            )
+        }
     }
 }
 

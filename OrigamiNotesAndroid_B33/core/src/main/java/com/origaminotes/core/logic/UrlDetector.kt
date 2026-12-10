@@ -10,6 +10,15 @@ data class DetectedUrl(val start: Int, val endExclusive: Int, val url: String)
  * is worse than missing an odd address the user can still link by hand.
  */
 object UrlDetector {
+    /**
+     * Whether [text] is nothing but one web address. Such a text is linked again by the auto-linker
+     * as soon as its link is taken off, so removing that link removes the text too (B38).
+     */
+    fun isBareAddress(text: String): Boolean {
+        val trimmed = text.trim()
+        return detect(trimmed).any { it.start == 0 && it.endExclusive == trimmed.length }
+    }
+
 
     private val TOKEN = Regex("""\S+""")
 

@@ -108,7 +108,8 @@ fun TextBlockEditor(
     block: NoteBlock.Text,
     isOnlyBlock: Boolean,
     states: TextBlockStates,
-    onLinkTap: (String) -> Unit
+    /** A link was tapped in [RichTextState]; its [RichTextState.tappedLink] says which. */
+    onLinkTap: (RichTextState, String) -> Unit
 ) {
     val state = rememberRichTextState()
     val focus = remember { FocusRequester() }
@@ -120,7 +121,7 @@ fun TextBlockEditor(
 
     // Typer reports link taps itself; the latest callback is read at tap time.
     val currentOnLinkTap by rememberUpdatedState(onLinkTap)
-    LaunchedEffect(state) { state.onLinkClick = { url -> currentOnLinkTap(url) } }
+    LaunchedEffect(state) { state.onLinkClick = { url -> currentOnLinkTap(state, url) } }
 
     // setHtml only on first bind: re-running it on every recomposition would fight the user's
     // typing and reset the caret.

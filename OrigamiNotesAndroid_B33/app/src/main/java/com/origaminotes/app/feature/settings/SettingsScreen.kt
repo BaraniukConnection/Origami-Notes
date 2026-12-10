@@ -1,5 +1,6 @@
 package com.origaminotes.app.feature.settings
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.selectable
@@ -56,6 +57,7 @@ import com.origaminotes.app.ui.theme.OxygenAccent
 import com.origaminotes.app.ui.theme.OxygenType
 import com.origaminotes.core.data.AppSettings
 import com.origaminotes.core.model.CompletedPlacement
+import com.origaminotes.core.model.DarkStyle
 
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel, onNavigateBack: () -> Unit) {
@@ -122,6 +124,30 @@ fun SettingsScreen(viewModel: SettingsViewModel, onNavigateBack: () -> Unit) {
                         onClick = { viewModel.setDarkTheme(false) },
                         modifier = Modifier.weight(1f)
                     )
+                }
+                // The dark theme's grounds: only while it is on, so the light theme stays one choice.
+                AnimatedVisibility(visible = settings.darkTheme) {
+                    Column {
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            "Dark style",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DarkStyle.entries.forEach { style ->
+                                ThemeChip(
+                                    label = style.label,
+                                    icon = null,
+                                    selected = settings.darkStyle == style,
+                                    onClick = { viewModel.setDarkStyle(style) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

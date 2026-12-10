@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import com.origaminotes.core.logic.BoardView
 import com.origaminotes.core.model.Board
 import com.origaminotes.core.model.BoardItem
 import kotlin.math.hypot
@@ -102,7 +103,7 @@ class BoardSession(initial: Board) {
 
     /** Zooms by [factor] keeping the point under [centroid] where it is, then moves by [panBy]. */
     fun transform(centroid: Offset, panBy: Offset, factor: Float) {
-        val next = (zoom * factor).coerceIn(0.25f, 3f)
+        val next = (zoom * factor).coerceIn(BoardView.MIN_ZOOM, BoardView.MAX_ZOOM)
         val f = next / zoom
         pan = Offset(centroid.x - (centroid.x - pan.x) * f + panBy.x, centroid.y - (centroid.y - pan.y) * f + panBy.y)
         zoom = next

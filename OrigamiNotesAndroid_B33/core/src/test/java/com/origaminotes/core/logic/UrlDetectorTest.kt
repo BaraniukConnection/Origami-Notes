@@ -2,6 +2,7 @@ package com.origaminotes.core.logic
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class UrlDetectorTest {
@@ -71,5 +72,12 @@ class UrlDetectorTest {
         val found = UrlDetector.detect("a https://x.io/p b").single()
         assertEquals(2, found.start)
         assertEquals("a https://x.io/p".length, found.endExclusive)
+    }
+
+    @Test fun `a bare address is one address and nothing else`() {
+        assertTrue(UrlDetector.isBareAddress("example.com/page"))
+        assertTrue(UrlDetector.isBareAddress(" https://a.com "))
+        assertFalse(UrlDetector.isBareAddress("the page"))
+        assertFalse(UrlDetector.isBareAddress("see example.com"))
     }
 }

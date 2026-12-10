@@ -76,7 +76,8 @@ class TaskCardLinks(
     val onEditorFocus: (RichTextState?) -> Unit,
     val onLinkNote: () -> Unit,
     val onLinkWeb: () -> Unit,
-    val onLinkTap: (String) -> Unit
+    /** A link was tapped in the description; its [RichTextState.tappedLink] says which. */
+    val onLinkTap: (RichTextState, String) -> Unit
 )
 
 private val CardShape = RoundedCornerShape(24.dp)
@@ -114,7 +115,7 @@ internal fun TaskCard(
     }
     LaunchedEffect(description, linkColors) { description.config.linkColorFor = linkColors }
     val currentLinks by rememberUpdatedState(links)
-    LaunchedEffect(description) { description.onLinkClick = { url -> currentLinks.onLinkTap(url) } }
+    LaunchedEffect(description) { description.onLinkClick = { url -> currentLinks.onLinkTap(description, url) } }
     LaunchedEffect(description) {
         snapshotFlow { description.annotatedString.text to description.selection }
             .collect { (text, selection) -> autoLinkUrls(description, text, selection) }

@@ -121,6 +121,33 @@ val DarkOxygenColors = OxygenColors(
 )
 
 /**
+ * The dark theme on neutral greys (B38, an Origami addition — the design system has one dark). The
+ * grounds and text lose their green; the accent, its tints, the tools and the marks stay, so a
+ * selected chip or a task tile reads the same as in [DarkOxygenColors].
+ */
+val BlackOxygenColors = DarkOxygenColors.copy(
+    bg = Color(0xFF121212),
+    surface = Color(0xFF1E1E1E),
+    surfaceVariant = Color(0xFF2A2A2A),
+    line = Color(0xFF383838),
+    ink = Color(0xFFEDEDED),
+    inkMuted = Color(0xFFA8A8A8),
+    onAccent = Color(0xFF121212)
+)
+
+/**
+ * The dark theme on pure black, for OLED screens (B38). Cards and island pieces sit a step above
+ * the ground, since a shadow cannot show on black.
+ */
+val AmoledOxygenColors = BlackOxygenColors.copy(
+    bg = Color(0xFF000000),
+    surface = Color(0xFF121212),
+    surfaceVariant = Color(0xFF1C1C1C),
+    line = Color(0xFF2E2E2E),
+    onAccent = Color(0xFF000000)
+)
+
+/**
  * `mark-*`: the nine colours a USER gives their own content — text colour and highlight. Sage
  * first, then mint, as the design system orders them. Never used for UI states.
  */

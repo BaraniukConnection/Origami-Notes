@@ -228,7 +228,9 @@ public fun BasicRichTextEditor(
                         x = press.x - with(density) { contentPadding.calculateStartPadding(layoutDirection).toPx() },
                         y = press.y - with(density) { contentPadding.calculateTopPadding().toPx() },
                     )
-                    state.getLinkAt(inText)?.let(onLinkClick)
+                    val link = state.getLinkSpanAt(inText) ?: return@collect
+                    state.tappedLink = link
+                    onLinkClick(link.url)
                 }
             }
         }

@@ -240,4 +240,73 @@ class TyperRegressionTest {
         assertEquals(note, colourAt(1))
         assertEquals(web, colourAt(6))
     }
+
+    // ── Editing a link after it was made (B38) ──────────────────────────────────────────────────
+
+    private val linked = "<p>See <a href=\"https://a.com\">site</a> now</p>"
+
+    @Test
+    fun linkAt_findsTheWholeLinkFromAnyOfItsCharacters() {
+        val s = state(linked)
+        val link = LinkSpan("site", "https://a.com", TextRange(4, 8))
+        assertEquals(link, s.linkAt(4))
+        assertEquals(link, s.linkAt(7))
+        assertEquals(null, s.linkAt(3))
+        assertEquals(null, s.linkAt(8))
+    }
+
+    @Test
+    fun linkAtCaret_seesTheLinkFromEitherSide() {
+        val s = state(linked)
+        s.moveCaret(4)
+        assertEquals("site", s.linkAtCaret?.text)
+        s.moveCaret(8)
+        assertEquals("site", s.linkAtCaret?.text)
+    }
+
+    @Test
+    fun replaceLink_newAddressKeepsTheText() {
+        val s = state(linked)
+        s.replaceLink(s.linkAt(4)!!, "site", "https://b.com")
+        assertEquals("See site now", s.toText())
+        assertEquals("https://b.com", s.linkAt(5)?.url)
+    }
+
+    @Test
+    fun replaceLink_newTextReplacesTheLinkOnly() {
+        val s = state(linked)
+        s.replaceLink(s.linkAt(4)!!, "the page", "https://b.com")
+        assertEquals("See the page now", s.toText())
+        assertEquals(LinkSpan("the page", "https://b.com", TextRange(4, 12)), s.linkAt(4))
+        assertEquals(null, s.linkAt(13))
+    }
+
+    @Test
+    fun addLink_midTextDoesNotSwallowWhatFollows() {
+        val s = state("<p>See now</p>")
+        s.moveCaret(4)
+        s.addLink("site ", "https://a.com")
+        assertEquals("See site now", s.toText())
+        assertEquals("site ", s.linkAt(4)?.text)
+        assertEquals(null, s.linkAt(9))
+    }
+
+    @Test
+    fun unlink_keepsTheText() {
+        val s = state(linked)
+        s.unlink(s.linkAt(4)!!)
+        assertEquals("See site now", s.toText())
+        assertEquals(null, s.linkAt(5))
+        assertTrue(!s.toHtml().contains("<a"))
+    }
+
+    @Test
+    fun aStaleLinkIsLeftAlone() {
+        val s = state(linked)
+        val stale = LinkSpan("site", "https://a.com", TextRange(0, 4))
+        s.unlink(stale)
+        s.replaceLink(stale, "x", "https://x.com")
+        assertEquals("See site now", s.toText())
+        assertEquals("https://a.com", s.linkAt(4)?.url)
+    }
 }

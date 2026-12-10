@@ -727,6 +727,58 @@ public class RichTextState internal constructor(
         updateTextFieldValue(textFieldValue)
     }
 
+    /**
+     * The link whose text covers [index], or null (Origami, B38). Unlike [selectedLinkUrl] this
+     * does not depend on which side of the caret the link is.
+     */
+    public fun linkAt(index: Int): LinkSpan? {
+        val text = textFieldValue.text
+        if (index !in text.indices) return null
+        val span = getLinkRichSpan(getRichSpanByTextIndex(index, true)) ?: return null
+        val url = (span.richSpanStyle as? RichSpanStyle.Link)?.url ?: return null
+        val range = span.fullTextRange
+        val start = range.min.coerceIn(0, text.length)
+        val end = range.max.coerceIn(start, text.length)
+        return LinkSpan(text.substring(start, end), url, TextRange(start, end))
+    }
+
+    /** The link the caret touches — the character before it, else the one after it. */
+    public val linkAtCaret: LinkSpan?
+        get() = linkAt(selection.min - 1) ?: linkAt(selection.min)
+
+    /**
+     * The link last tapped, set just before [onLinkClick] is called, so the caller can offer to
+     * edit or remove exactly that link.
+     */
+    public var tappedLink: LinkSpan? = null
+        internal set
+
+    /**
+     * Rewrites [link]: its text and where it points. When only the address changes, the text and
+     * its styling stay as they are. Does nothing if the text has changed under [link] since it was
+     * read.
+     */
+    public fun replaceLink(link: LinkSpan, text: String, url: String) {
+        if (linkAt(link.range.min) != link || text.isEmpty()) return
+        if (text == link.text) {
+            val span = getLinkRichSpan(getRichSpanByTextIndex(link.range.min, true)) ?: return
+            span.richSpanStyle = RichSpanStyle.Link(url = url)
+            updateTextFieldValue(textFieldValue)
+        } else {
+            removeTextRange(link.range)
+            selection = TextRange(link.range.min)
+            addLink(text, url)
+        }
+    }
+
+    /** Takes the link off [link]'s text; the text stays. */
+    public fun unlink(link: LinkSpan) {
+        if (linkAt(link.range.min) != link) return
+        val span = getLinkRichSpan(getRichSpanByTextIndex(link.range.min, true)) ?: return
+        span.richSpanStyle = RichSpanStyle.Default
+        updateTextFieldValue(textFieldValue)
+    }
+
     @Deprecated(
         message = "Use toggleCodeSpan instead",
         replaceWith = ReplaceWith("toggleCodeSpan()"),
@@ -2408,21 +2460,27 @@ public class RichTextState internal constructor(
             val firstRichSpan = activeRichSpan.children.firstOrNull()
             val secondRichSpan = activeRichSpan.children.getOrNull(1)
 
+            // Typer: the rich style has to match too. Comparing the span style alone merged the
+            // text after an inserted link into the link (a link carries no span style of its own).
             if (
                 firstRichSpan != null &&
                 secondRichSpan != null &&
-                firstRichSpan.spanStyle == secondRichSpan.spanStyle
+                firstRichSpan.spanStyle == secondRichSpan.spanStyle &&
+                firstRichSpan.richSpanStyle == secondRichSpan.richSpanStyle
             ) {
                 firstRichSpan.text += secondRichSpan.text
                 firstRichSpan.children.addAll(secondRichSpan.children)
                 activeRichSpan.children.removeAt(1)
             }
 
+            // Typer: only when the two agree on the rich style — the collapse keeps the parent's,
+            // so a link put in an empty span would lose its link.
             if (
                 firstRichSpan != null &&
                 activeRichSpan.text.isEmpty() &&
                 activeRichSpan.children.size == 1 &&
-                richSpan.size == 1
+                richSpan.size == 1 &&
+                firstRichSpan.richSpanStyle == activeRichSpan.richSpanStyle
             ) {
                 activeRichSpan.text = firstRichSpan.text
                 activeRichSpan.spanStyle = richSpan.first().spanStyle.customMerge(firstRichSpan.spanStyle)
@@ -2832,7 +2890,10 @@ public class RichTextState internal constructor(
      * Unlike [getLinkByOffset], a tap has to land on the link's glyphs: the nearest caret offset
      * alone would also match taps in the empty space after a link that ends a line.
      */
-    internal fun getLinkAt(position: Offset): String? {
+    internal fun getLinkAt(position: Offset): String? = getLinkSpanAt(position)?.url
+
+    /** The link drawn under [position] (in text-layout coordinates), as [getLinkAt] finds it. */
+    internal fun getLinkSpanAt(position: Offset): LinkSpan? {
         val layout = textLayoutResult ?: return null
         val length = layout.layoutInput.text.length
         if (length == 0) return null
@@ -2848,8 +2909,7 @@ public class RichTextState internal constructor(
             position.y in layout.getLineTop(line)..layout.getLineBottom(line)
         if (!onGlyph) return null
 
-        val linkRichSpan = getLinkRichSpan(getRichSpanByTextIndex(index, true))
-        return (linkRichSpan?.richSpanStyle as? RichSpanStyle.Link)?.url
+        return linkAt(index)
     }
 
     internal fun isLink(offset: Offset): Boolean {

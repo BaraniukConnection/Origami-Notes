@@ -65,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -454,6 +455,7 @@ private fun InlineVideo(uri: Uri, onEnd: () -> Unit) {
     val player = remember { MediaPlayer() }
     var progress by remember { mutableFloatStateOf(0f) }
     var paused by remember { mutableStateOf(false) }
+    var speed by remember { mutableFloatStateOf(1f) }
     // Asked for its position before it is prepared, a MediaPlayer errs — and an unhandled error
     // ends playback. So the position is read only once it is ready.
     var prepared by remember { mutableStateOf(false) }
@@ -465,7 +467,7 @@ private fun InlineVideo(uri: Uri, onEnd: () -> Unit) {
         }
     }
     Box(Modifier.fillMaxSize().clickable {
-        if (prepared) runCatching { if (player.isPlaying) { player.pause(); paused = true } else { player.start(); paused = false } }
+        if (prepared) runCatching { if (player.isPlaying) { player.pause(); paused = true } else { MediaFiles.playAt(player, speed); paused = false } }
     }) {
         AndroidView(
             factory = { ctx ->
@@ -477,7 +479,7 @@ private fun InlineVideo(uri: Uri, onEnd: () -> Unit) {
                                 player.setDataSource(context, uri)
                                 player.setOnCompletionListener { onEnd() }
                                 player.setOnErrorListener { _, _, _ -> onEnd(); true }
-                                player.setOnPreparedListener { prepared = true; it.start() }
+                                player.setOnPreparedListener { prepared = true; MediaFiles.playAt(it, speed) }
                                 player.prepareAsync()
                             }.onFailure { onEnd() }
                         }
@@ -498,6 +500,42 @@ private fun InlineVideo(uri: Uri, onEnd: () -> Unit) {
         Box(
             Modifier.align(Alignment.BottomStart).fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(c.accent)
         )
+        SpeedChip(
+            speed = speed,
+            onDark = true,
+            onClick = {
+                speed = MediaFiles.nextSpeed(speed)
+                // A paused video keeps the new speed for when it resumes.
+                if (prepared && !paused) runCatching { MediaFiles.playAt(player, speed) }
+            },
+            modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
+        )
+    }
+}
+
+/**
+ * The playback speed, tapped to step 1× → 1.5× → 2× (B38). On a sound card it is a quiet chip;
+ * over a video, white on a dark scrim like the video's length label.
+ */
+@Composable
+private fun SpeedChip(speed: Float, onDark: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = OrigamiAccents.colors
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .background(if (onDark) Color.Black.copy(alpha = 0.5f) else c.surface)
+            .clickable(onClickLabel = "Change speed", onClick = onClick)
+            .heightIn(min = 28.dp)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            MediaFiles.speedLabel(speed),
+            style = OxygenType.label,
+            fontWeight = FontWeight.Bold,
+            color = if (onDark) Color.White else c.accentInk
+        )
     }
 }
 
@@ -514,6 +552,7 @@ private fun AudioBlock(block: NoteBlock.Media, actions: InsertActions) {
     var missing by remember { mutableStateOf(false) }
     var length by remember { mutableStateOf(0) }
     var position by remember { mutableFloatStateOf(0f) }
+    var speed by remember { mutableFloatStateOf(1f) }
 
     fun ensurePlayer(): MediaPlayer? = player ?: runCatching {
         MediaPlayer().apply {
@@ -542,7 +581,7 @@ private fun AudioBlock(block: NoteBlock.Media, actions: InsertActions) {
             Box(
                 Modifier.size(48.dp).background(if (missing) c.line else c.accent, CircleShape).clickable(enabled = !missing) {
                     val p = ensurePlayer() ?: return@clickable
-                    if (playing) { p.pause(); playing = false } else { p.start(); playing = true }
+                    if (playing) { p.pause(); playing = false } else { MediaFiles.playAt(p, speed); playing = true }
                 },
                 contentAlignment = Alignment.Center
             ) {
@@ -566,10 +605,21 @@ private fun AudioBlock(block: NoteBlock.Media, actions: InsertActions) {
                     colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.line),
                     modifier = Modifier.height(28.dp)
                 )
-                Text(
-                    "${MediaFiles.clock(position.toLong())} / ${MediaFiles.clock(length.toLong())}",
-                    style = OxygenType.caption, color = c.inkMuted
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${MediaFiles.clock(position.toLong())} / ${MediaFiles.clock(length.toLong())}",
+                        style = OxygenType.caption, color = c.inkMuted, modifier = Modifier.weight(1f)
+                    )
+                    if (!missing) SpeedChip(
+                        speed = speed,
+                        onDark = false,
+                        onClick = {
+                            speed = MediaFiles.nextSpeed(speed)
+                            // Paused, it keeps the new speed for the next play.
+                            if (playing) player?.let { p -> runCatching { MediaFiles.playAt(p, speed) } }
+                        }
+                    )
+                }
             }
         }
         BlockMenu(onRemove = { actions.onRemove(block) })

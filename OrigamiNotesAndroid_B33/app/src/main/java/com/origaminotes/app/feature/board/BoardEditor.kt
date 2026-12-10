@@ -32,9 +32,13 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.animation.core.animate
 import androidx.compose.material.icons.Icons
+import com.origaminotes.app.ui.theme.OrigamiMotion
+import com.origaminotes.core.logic.BoardView
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ShortText
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
@@ -296,6 +300,27 @@ private fun BoardScreen(
         }
     }
     val insertFlow = rememberInsertFlow(onBlock = ::addBlock, onCancel = {})
+
+    // ── Recenter (B38) ──────────────────────────────────────────────────────
+    val motion = OrigamiMotion
+    /**
+     * Back to the board after panning off into empty canvas: everything on it comes into view,
+     * centred between the tool strips, gliding there on `spring-spatial`.
+     */
+    fun recenter() {
+        val inset = RecenterInset * density
+        val (toX, toY, toZoom) = BoardView.fit(
+            BoardEdit.bounds(session.board), boardSize.width, boardSize.height, density, inset
+        ).toList()
+        val fromPan = session.pan
+        val fromZoom = session.zoom
+        scope.launch {
+            animate(0f, 1f, animationSpec = motion.spatial()) { t, _ ->
+                session.pan = Offset(fromPan.x + (toX - fromPan.x) * t, fromPan.y + (toY - fromPan.y) * t)
+                session.zoom = fromZoom + (toZoom - fromZoom) * t
+            }
+        }
+    }
 
     /** What an insert on the board needs: its edits, Remove, links, previews. */
     fun actionsFor(id: String) = InsertActions(
@@ -593,6 +618,10 @@ private fun BoardScreen(
                 onUndo = { session.undo() }, onRedo = { session.redo() },
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 20.dp)
             )
+
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 20.dp)) {
+                RoundButton(Icons.Default.CenterFocusStrong, "Back to the board", onClick = ::recenter)
+            }
 
             // What can be done with the selection, just above it.
             val selected = session.board.items.firstOrNull { it.id == session.selectedItem }
@@ -1043,3 +1072,6 @@ private fun ContextPill(anchor: Rect, content: @Composable () -> Unit) {
         Box(Modifier.wrapContentSize()) { ToolPill(vertical = false) { content() } }
     }
 }
+
+/** Room kept clear around the board when recentering: the tool strips' width and a margin. */
+private const val RecenterInset = 96f

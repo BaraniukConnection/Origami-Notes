@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.origaminotes.core.model.DarkStyle
 
 /** True while the dark theme is active. Provided by [OrigamiNotesTheme]. */
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
@@ -119,6 +120,15 @@ private fun colorSchemeOf(c: OxygenColors, dark: Boolean): ColorScheme {
 /** Light and dark as Material schemes — also what the home-screen widgets are drawn in. */
 val LightColorScheme: ColorScheme = colorSchemeOf(LightOxygenColors, dark = false)
 val DarkColorScheme: ColorScheme = colorSchemeOf(DarkOxygenColors, dark = true)
+private val BlackColorScheme: ColorScheme = colorSchemeOf(BlackOxygenColors, dark = true)
+private val AmoledColorScheme: ColorScheme = colorSchemeOf(AmoledOxygenColors, dark = true)
+
+/** The tokens and the Material scheme of the dark theme in [style]. */
+private fun darkOf(style: DarkStyle): Pair<OxygenColors, ColorScheme> = when (style) {
+    DarkStyle.GREEN -> DarkOxygenColors to DarkColorScheme
+    DarkStyle.BLACK -> BlackOxygenColors to BlackColorScheme
+    DarkStyle.AMOLED -> AmoledOxygenColors to AmoledColorScheme
+}
 
 /** `radius-xs` 8 · `radius-sm` 10 · `radius-md` 12 · `radius-lg` 16 · `radius-xl` 24. */
 private val OxygenShapes = Shapes(
@@ -129,13 +139,17 @@ private val OxygenShapes = Shapes(
     extraLarge = RoundedCornerShape(24.dp)
 )
 
-/** Light is the primary theme. Dynamic colour stays off: Oxygen looks like Oxygen. */
+/**
+ * Light is the primary theme. Dynamic colour stays off: Oxygen looks like Oxygen. [darkStyle] picks
+ * the dark theme's grounds and is ignored in light.
+ */
 @Composable
 fun OrigamiNotesTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    darkStyle: DarkStyle = DarkStyle.DEFAULT,
     content: @Composable () -> Unit
 ) {
-    val colors = if (darkTheme) DarkOxygenColors else LightOxygenColors
+    val (colors, scheme) = if (darkTheme) darkOf(darkStyle) else LightOxygenColors to LightColorScheme
     val view = LocalView.current
     val motion = remember(view.context) { OxygenMotion.from(view.context) }
     if (!view.isInEditMode) {
@@ -156,7 +170,7 @@ fun OrigamiNotesTheme(
         LocalOxygenMotion provides motion
     ) {
         MaterialTheme(
-            colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
+            colorScheme = scheme,
             typography = Typography,
             shapes = OxygenShapes,
             content = content

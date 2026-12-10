@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.origaminotes.core.model.CompletedPlacement
+import com.origaminotes.core.model.DarkStyle
 import com.origaminotes.core.model.NoteSortMode
 import com.origaminotes.core.model.NoteType
 import com.origaminotes.core.model.TaskLayout
@@ -26,6 +27,8 @@ internal val Context.settingsDataStore: DataStore<Preferences> by preferencesDat
 data class AppSettings(
     /** Light until the user picks otherwise: the design system's primary theme. */
     val darkTheme: Boolean = false,
+    /** The dark theme's grounds. Kept while the light theme is on, so switching back restores it. */
+    val darkStyle: DarkStyle = DarkStyle.DEFAULT,
     val sortMode: NoteSortMode = NoteSortMode.DEFAULT,
     /** Whether tapping a link asks for confirmation first. */
     val confirmLinkOpen: Boolean = true,
@@ -74,6 +77,7 @@ class SettingsRepository(
     suspend fun current(): AppSettings = dataStore.data.first().toSettings()
 
     suspend fun setDarkTheme(dark: Boolean) = set(DARK_THEME, dark)
+    suspend fun setDarkStyle(style: DarkStyle) = set(DARK_STYLE, style.name)
     suspend fun setSortMode(mode: NoteSortMode) = set(SORT_MODE, mode.name)
     suspend fun setConfirmLinkOpen(confirm: Boolean) = set(CONFIRM_LINKS, confirm)
     suspend fun setCompletedTaskPlacement(placement: CompletedPlacement) = set(COMPLETED_TASKS, placement.name)
@@ -96,6 +100,7 @@ class SettingsRepository(
 
     private fun Preferences.toSettings() = AppSettings(
         darkTheme = this[DARK_THEME] ?: false,
+        darkStyle = DarkStyle.fromName(this[DARK_STYLE]),
         // fromName tolerates unknown/absent stored values, so a renamed entry can't crash startup.
         sortMode = NoteSortMode.fromName(this[SORT_MODE]),
         confirmLinkOpen = this[CONFIRM_LINKS] ?: true,
@@ -110,6 +115,7 @@ class SettingsRepository(
     // Stored names: changing one silently resets that setting for every user.
     private companion object {
         val DARK_THEME = booleanPreferencesKey("dark_theme")
+        val DARK_STYLE = stringPreferencesKey("dark_style")
         val SORT_MODE = stringPreferencesKey("note_sort_mode")
         val CONFIRM_LINKS = booleanPreferencesKey("confirm_link_open")
         val COMPLETED_TASKS = stringPreferencesKey("completed_task_placement")

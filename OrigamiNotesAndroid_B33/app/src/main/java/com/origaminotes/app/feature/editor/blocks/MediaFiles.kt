@@ -57,6 +57,24 @@ internal object MediaFiles {
         else context.contentResolver.openInputStream(uri)
 
     /** m:ss */
+    /** Playback speeds a sound or video steps through, a tap each (B38). */
+    val Speeds = listOf(1f, 1.5f, 2f)
+
+    fun nextSpeed(speed: Float): Float = Speeds[(Speeds.indexOf(speed) + 1) % Speeds.size]
+
+    /** `1×`, `1.5×`, `2×`. */
+    fun speedLabel(speed: Float): String =
+        (if (speed % 1f == 0f) speed.toInt().toString() else speed.toString()) + "×"
+
+    /**
+     * Plays [player] at [speed]. Setting a non-zero speed starts a MediaPlayer by itself, so this
+     * is how playback starts or resumes — and never how a paused one is told its new speed.
+     */
+    fun playAt(player: android.media.MediaPlayer, speed: Float) {
+        player.playbackParams = player.playbackParams.setSpeed(speed)
+        if (!player.isPlaying) player.start()
+    }
+
     fun clock(ms: Long): String {
         val s = (ms / 1000).coerceAtLeast(0)
         return "%d:%02d".format(s / 60, s % 60)
