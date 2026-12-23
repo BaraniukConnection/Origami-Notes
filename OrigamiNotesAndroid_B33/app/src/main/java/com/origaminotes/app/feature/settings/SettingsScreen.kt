@@ -1,5 +1,14 @@
 package com.origaminotes.app.feature.settings
 
+import java.time.LocalDate
+import com.origaminotes.core.model.MediaMode
+import com.origaminotes.app.files.MediaFolder
+import com.origaminotes.app.files.CreateFile
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material.icons.filled.Folder
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.semantics.Role
@@ -62,15 +71,21 @@ import com.origaminotes.core.model.DarkStyle
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel, onNavigateBack: () -> Unit) {
     val settings by viewModel.settings.collectAsState()
-    val resolver = LocalContext.current.contentResolver
+    val app = LocalContext.current.applicationContext
 
     val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri -> if (uri != null) viewModel.exportTo(resolver, uri) }
+        contract = CreateFile()
+    ) { uri -> if (uri != null) viewModel.exportTo(app, uri) }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
-    ) { uri -> if (uri != null) viewModel.importFrom(resolver, uri) }
+    ) { uri -> if (uri != null) viewModel.importFrom(app, uri) }
+
+    // The choice that asked for a folder: it takes effect once there is one.
+    var modeForFolder by rememberSaveable { mutableStateOf(MediaMode.COPY) }
+    val folderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { tree -> if (tree != null) viewModel.setMediaFolder(app, tree, modeForFolder) }
 
     Column(
         modifier = Modifier
@@ -198,6 +213,34 @@ fun SettingsScreen(viewModel: SettingsViewModel, onNavigateBack: () -> Unit) {
 
         Spacer(Modifier.height(24.dp))
 
+        // ── Media ────────────────────────────────────────────────────────────────
+        SettingsSectionLabel("MEDIA")
+
+        SettingsCard {
+            Column {
+                MediaSetting(
+                    selected = settings.mediaMode,
+                    onSelect = { mode ->
+                        if (mode == MediaMode.KEEP || settings.mediaFolder != null) viewModel.setMediaMode(mode)
+                        else { modeForFolder = mode; folderLauncher.launch(MediaFolder.Documents) }
+                    }
+                )
+                val folder = settings.mediaFolder
+                if (folder != null && settings.mediaMode != MediaMode.KEEP) {
+                    SettingsDivider()
+                    SettingsActionRow(
+                        icon = Icons.Default.Folder,
+                        title = "Media folder",
+                        subtitle = MediaFolder.label(Uri.parse(folder)) + " — tap to choose another place",
+                        iconTint = OrigamiAccents.ink,
+                        onClick = { modeForFolder = settings.mediaMode; folderLauncher.launch(MediaFolder.Documents) }
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+
         // ── Data ─────────────────────────────────────────────────────────────────
         SettingsSectionLabel("DATA")
 
@@ -206,17 +249,17 @@ fun SettingsScreen(viewModel: SettingsViewModel, onNavigateBack: () -> Unit) {
                 SettingsActionRow(
                     icon = Icons.Default.Upload,
                     title = "Export notes",
-                    subtitle = "Save all notes and folders to a JSON backup file",
+                    subtitle = viewModel.busy ?: "Save all notes, folders and media to one .oaf file",
                     iconTint = OrigamiAccents.ink,
-                    onClick = { exportLauncher.launch("oxynotes_backup.json") }
+                    onClick = { exportLauncher.launch(CreateFile.Request("OrigamiNotes ${LocalDate.now()}.oaf", CreateFile.BYTES)) }
                 )
                 SettingsDivider()
                 SettingsActionRow(
                     icon = Icons.Default.Download,
                     title = "Import notes",
-                    subtitle = "Restore from a previously exported backup file",
+                    subtitle = "Open an .oaf file, or a JSON backup from an earlier version",
                     iconTint = OrigamiAccents.ink,
-                    onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) }
+                    onClick = { importLauncher.launch(arrayOf("*/*")) }
                 )
             }
         }
@@ -264,6 +307,28 @@ private fun PreviewItemsSetting(selected: Int, onSelect: (Int) -> Unit) {
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+/** What happens to a photo, video or sound put in a note, with the chosen way spelled out. */
+@Composable
+private fun MediaSetting(selected: MediaMode, onSelect: (MediaMode) -> Unit) {
+    Column(modifier = Modifier.padding(16.dp)) {
+        Text("Media in notes", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.height(2.dp))
+        Text(selected.detail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MediaMode.entries.forEach { mode ->
+                ThemeChip(
+                    label = mode.label,
+                    icon = null,
+                    selected = mode == selected,
+                    onClick = { onSelect(mode) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
     }
 }
 

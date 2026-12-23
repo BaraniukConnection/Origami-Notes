@@ -10,11 +10,19 @@ import com.origaminotes.core.logic.NoteBlocks
 import com.origaminotes.core.logic.NoteInserts
 import com.origaminotes.core.logic.StoredHtmlRepair
 import com.origaminotes.core.logic.TreeArrange
+import com.origaminotes.core.logic.oaf.Oaf
+import com.origaminotes.core.logic.oaf.OafFiles
+import com.origaminotes.core.logic.oaf.OafReader
+import com.origaminotes.core.logic.oaf.OafResult
+import com.origaminotes.core.logic.oaf.OafWriter
 import com.origaminotes.core.model.Folder
 import com.origaminotes.core.model.Note
 import com.origaminotes.core.model.NoteBlock
 import com.origaminotes.core.model.PinSize
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import java.io.File
+import java.io.OutputStream
 
 /**
  * Every read and write of notes and folders. Screens and widgets go through here and nowhere else,
@@ -192,19 +200,82 @@ class NotesRepository(
 
     // ── Backup ───────────────────────────────────────────────────────────────
 
-    suspend fun exportBackup(): String = BackupCodec.encode(folderDao.getAll(), noteDao.getAll())
+    /** Every note and folder, with the media they use, as one `.oaf` archive. */
+    suspend fun exportAll(out: OutputStream, files: OafFiles, appVersion: String): OafResult =
+        OafWriter.writeAll(folderDao.getAll(), noteDao.getAll(), appVersion, files, out)
 
-    /** Restores a backup over what is there: rows with the same id are replaced. */
-    suspend fun importBackup(json: String) {
-        val backup = BackupCodec.decode(json)
-        db.withTransaction {
-            // Parents before children, or the foreign key refuses the child.
-            FolderTree.parentsFirst(backup.folders).forEach { folderDao.insert(it) }
-            // A backup made before B33 holds entity-encoded HTML; store it as UTF-8 like the rest.
-            backup.notes.forEach { note ->
-                noteDao.insert(StoredHtmlRepair.repairBlocks(note.blocks)?.let { note.copy(blocks = it) } ?: note)
+    /** One note as `.note.oaf` or `.board.oaf`; `null` when it is gone. */
+    suspend fun exportNote(id: Long, out: OutputStream, files: OafFiles, appVersion: String): OafResult? {
+        val notes = noteDao.getAll()
+        val note = notes.firstOrNull { it.id == id } ?: return null
+        return OafWriter.writeNote(note, notes.associate { it.id to it.uid }, appVersion, files, out)
+    }
+
+    /**
+     * Brings in an `.oaf` archive — a backup or a single note. What is already here under the same
+     * stable id is brought up to date; everything else is added, and nothing is removed.
+     */
+    suspend fun importArchive(file: File, files: OafFiles): OafResult = OafReader.open(file) { archive ->
+        // Media first: once the notes are written, everything they point at is in place.
+        val here = mediaHere(archive.noteUids, files)
+        val stored = archive.media.associate { m ->
+            m.path to (here[m.sha256]?.takeUnless { m.isPreview }
+                ?: archive.openMedia(m.path).use { if (m.isPreview) files.savePreview(it) else files.saveMedia(m.name, m.type, it) })
+        }
+        val plan = db.withTransaction {
+            archive.plan(folderDao.getAll(), noteDao.getAll(), nextId("folders"), nextId("notes"), stored).also { plan ->
+                storeFolders(plan.folders)
+                plan.notes.forEach { noteDao.insert(it) }
             }
         }
         onDataChanged()
+        OafResult(plan.notes.size, plan.folders.size, archive.missingMedia, archive.newerVersion)
+    }
+
+    /**
+     * The media the notes being replaced already use, by hash: restoring a backup on the phone it
+     * was made on must not store every video a second time.
+     */
+    private suspend fun mediaHere(uids: Set<String>, files: OafFiles): Map<String, String> = buildMap {
+        noteDao.getAll().filter { it.uid in uids }.flatMap { NoteBlocks.mediaOf(it) }.distinct().forEach { uri ->
+            runCatching { files.openMedia(uri)?.use { put(Oaf.sha256(it), uri) } }
+        }
+    }
+
+    /** The next unused row id. Past every id ever given, so no old link meets a new note. */
+    private fun nextId(table: String): Long =
+        db.openHelper.writableDatabase.query("SELECT seq FROM sqlite_sequence WHERE name = ?", arrayOf(table))
+            .use { if (it.moveToFirst()) it.getLong(0) else 0L } + 1
+
+    /**
+     * Parents before children, or the foreign key refuses the child. A folder already here is
+     * updated in place: replacing its row would delete its sub-folders and empty it of notes.
+     */
+    private suspend fun storeFolders(folders: List<Folder>) = FolderTree.parentsFirst(folders).forEach { folder ->
+        val old = folderDao.getById(folder.id)
+        if (old == null) folderDao.insert(folder) else folderDao.update(folder.copy(uid = old.uid))
+    }
+
+    /** Whether any stored note points at the file at [uri]. */
+    suspend fun isMediaUsed(uri: String): Boolean = noteDao.getAll().any { uri in NoteBlocks.mediaOf(it) }
+
+    /** Waits until a stored note points at the file at [uri] — for as long as that takes. */
+    suspend fun awaitMediaStored(uri: String) {
+        observeNotes().first { notes -> notes.any { uri in NoteBlocks.mediaOf(it) } }
+    }
+
+    /** Restores a JSON backup from before B38 over what is there: rows with the same id are replaced. */
+    suspend fun importJson(json: String): OafResult {
+        val backup = BackupCodec.decode(json)
+        db.withTransaction {
+            storeFolders(backup.folders)
+            // A backup made before B33 holds entity-encoded HTML; store it as UTF-8 like the rest.
+            backup.notes.forEach { note ->
+                val kept = noteDao.getById(note.id)?.let { note.copy(uid = it.uid) } ?: note
+                noteDao.insert(StoredHtmlRepair.repairBlocks(kept.blocks)?.let { kept.copy(blocks = it) } ?: kept)
+            }
+        }
+        onDataChanged()
+        return OafResult(backup.notes.size, backup.folders.size)
     }
 }

@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.origaminotes.core.model.CompletedPlacement
 import com.origaminotes.core.model.DarkStyle
+import com.origaminotes.core.model.MediaMode
 import com.origaminotes.core.model.NoteSortMode
 import com.origaminotes.core.model.NoteType
 import com.origaminotes.core.model.TaskLayout
@@ -36,6 +37,10 @@ data class AppSettings(
     val completedListPlacement: CompletedPlacement = CompletedPlacement.DEFAULT,
     /** How many items a list or task card previews on the Dashboard. Pinned notes follow their size. */
     val listPreviewItems: Int = DEFAULT_LIST_PREVIEW_ITEMS,
+    /** Whether media put in a note is copied or moved to [mediaFolder]. */
+    val mediaMode: MediaMode = MediaMode.KEEP,
+    /** The OrigamiNotes folder, chosen by the user: a document address. Set whenever [mediaMode] needs it. */
+    val mediaFolder: String? = null,
     /**
      * The app version whose what's-new screen has already been dismissed. A version rather than a
      * flag, so a new release shows the screen once again without a new preference each time.
@@ -84,6 +89,8 @@ class SettingsRepository(
     suspend fun setCompletedListPlacement(placement: CompletedPlacement) = set(COMPLETED_LIST, placement.name)
     suspend fun setListPreviewItems(count: Int) =
         set(LIST_PREVIEW_ITEMS, count.coerceIn(1, AppSettings.MAX_LIST_PREVIEW_ITEMS))
+    suspend fun setMediaMode(mode: MediaMode) = set(MEDIA_MODE, mode.name)
+    suspend fun setMediaFolder(folder: String) = set(MEDIA_FOLDER, folder)
     suspend fun markWhatsNewSeen(version: String) = set(WHATS_NEW_SEEN, version)
 
     /** One-off repair of the plain-text mirrors; see `PlainMirrorRepair` in the app. */
@@ -108,6 +115,8 @@ class SettingsRepository(
         completedListPlacement = CompletedPlacement.fromName(this[COMPLETED_LIST]),
         listPreviewItems = (this[LIST_PREVIEW_ITEMS] ?: AppSettings.DEFAULT_LIST_PREVIEW_ITEMS)
             .coerceIn(1, AppSettings.MAX_LIST_PREVIEW_ITEMS),
+        mediaMode = MediaMode.fromName(this[MEDIA_MODE]),
+        mediaFolder = this[MEDIA_FOLDER],
         whatsNewSeenVersion = this[WHATS_NEW_SEEN],
         loaded = true
     )
@@ -121,6 +130,8 @@ class SettingsRepository(
         val COMPLETED_TASKS = stringPreferencesKey("completed_task_placement")
         val COMPLETED_LIST = stringPreferencesKey("completed_list_placement")
         val LIST_PREVIEW_ITEMS = intPreferencesKey("list_preview_items")
+        val MEDIA_MODE = stringPreferencesKey("media_mode")
+        val MEDIA_FOLDER = stringPreferencesKey("media_folder")
         val WHATS_NEW_SEEN = stringPreferencesKey("whats_new_seen_version")
         val PLAIN_MIRROR_REPAIRED = booleanPreferencesKey("plain_mirror_repaired_v2")
         val BLOCK_HTML_REPAIRED = booleanPreferencesKey("block_html_utf8_repaired_v1")

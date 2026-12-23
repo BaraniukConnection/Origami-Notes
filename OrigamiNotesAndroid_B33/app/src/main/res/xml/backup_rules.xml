@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Rules for full backup. -->
+    <!-- Imported media: past the 25 MB a cloud backup may hold, none of the backup would be made. -->
+    <exclude domain="file" path="media/" />
 </full-backup-content>

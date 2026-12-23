@@ -1,5 +1,6 @@
 package com.origaminotes.app.feature.canvas
 
+import com.origaminotes.app.feature.editor.NoteMenu
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Icon
@@ -67,6 +68,7 @@ fun CanvasTopBar(
     onTogglePin: () -> Unit,
     canDelete: Boolean,
     onDelete: () -> Unit,
+    onExport: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -107,7 +109,7 @@ fun CanvasTopBar(
             tint = if (pinned) c.attentionInk else c.ink,
             onClick = onTogglePin
         )
-        if (canDelete) RoundButton(Icons.Default.Delete, "Delete", tint = c.dangerInk, onClick = onDelete)
+        NoteMenu(canDelete, onExport, onDelete) { open -> RoundButton(Icons.Default.MoreVert, "Note menu", onClick = open) }
     }
 }
 

@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.ForeignKey
 import androidx.room.Index
+import java.util.UUID
 
 @Entity(
     tableName = "notes",
@@ -46,7 +47,12 @@ data class Note(
     /** Manual position, set once at creation and rewritten only by Assign Mode drags. */
     val sortOrder: Long = System.currentTimeMillis(),
     /** Touched every time the note is opened in the editor; drives [NoteSortMode.LAST_OPEN]. */
-    val lastOpenedAt: Long = System.currentTimeMillis()
+    val lastOpenedAt: Long = System.currentTimeMillis(),
+    /**
+     * Who this note is outside this database. [id] is only a row number — another phone has its own
+     * note 12 — so archives and the links in them name a note by this. Never changes.
+     */
+    val uid: String = UUID.randomUUID().toString()
 )
 
 /**

@@ -11,42 +11,10 @@ import org.json.JSONObject
 data class Backup(val folders: List<Folder>, val notes: List<Note>)
 
 /**
- * The JSON a backup file is written in. Reading stays tolerant of every older backup: a field a
- * past version did not write falls back to what that version meant by leaving it out.
+ * The JSON backups were written in until B38, which writes `.oaf` archives instead. They still
+ * import: a field a past version did not write falls back to what leaving it out meant then.
  */
 object BackupCodec {
-
-    private const val VERSION = 1
-
-    fun encode(folders: List<Folder>, notes: List<Note>): String {
-        val root = JSONObject()
-        root.put("version", VERSION)
-        root.put("folders", JSONArray().apply {
-            folders.forEach { f ->
-                put(JSONObject().apply {
-                    put("id", f.id); put("name", f.name)
-                    put("parentId", f.parentId ?: JSONObject.NULL)
-                    put("sortOrder", f.sortOrder)
-                })
-            }
-        })
-        root.put("notes", JSONArray().apply {
-            notes.forEach { n ->
-                put(JSONObject().apply {
-                    put("id", n.id); put("title", n.title); put("content", n.content)
-                    put("folderId", n.folderId ?: JSONObject.NULL)
-                    put("isPinned", n.isPinned); put("isFullWidth", n.isFullWidth)
-                    put("pinSize", n.pinSize); put("pinOrder", n.pinOrder)
-                    put("createdAt", n.createdAt); put("modifiedAt", n.modifiedAt)
-                    put("sortOrder", n.sortOrder); put("lastOpenedAt", n.lastOpenedAt)
-                    // Without these two a restored task list comes back as a text note holding its
-                    // own plain rendering, and all formatting is gone.
-                    put("type", n.type); put("blocks", n.blocks ?: JSONObject.NULL)
-                })
-            }
-        })
-        return root.toString(2)
-    }
 
     /** Throws on text that is not a backup at all; a backup missing fields is read as far as it goes. */
     fun decode(json: String): Backup {

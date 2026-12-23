@@ -129,3 +129,18 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
         db.execSQL("UPDATE `notes` SET `pinSize` = 'WIDE' WHERE `isFullWidth` = 1")
     }
 }
+
+/** v9 → v10: notes and folders get a stable id of their own, for `.oaf` archives (B38). */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        for (table in listOf("notes", "folders")) {
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `uid` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("UPDATE `$table` SET `uid` = $RANDOM_UUID")
+        }
+    }
+}
+
+/** A version 4 UUID, made by SQLite anew for every row. */
+internal const val RANDOM_UUID =
+    "lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || " +
+        "substr('89AB', 1 + (random() & 3), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))"

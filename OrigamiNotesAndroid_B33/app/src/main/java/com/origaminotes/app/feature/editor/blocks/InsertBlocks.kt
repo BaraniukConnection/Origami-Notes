@@ -1,5 +1,11 @@
 package com.origaminotes.app.feature.editor.blocks
 
+import com.origaminotes.app.widget.containerOf
+import com.origaminotes.app.ui.common.launchReported
+import com.origaminotes.app.files.DeviceFiles
+import com.origaminotes.app.files.CreateFile
+import androidx.core.content.FileProvider
+import androidx.activity.compose.rememberLauncherForActivityResult
 import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaPlayer
@@ -152,7 +158,8 @@ fun InsertBlockView(block: NoteBlock, actions: InsertActions) {
 internal fun BoxScope.BlockMenu(
     onRemove: () -> Unit,
     tint: Color = OrigamiAccents.colors.inkMuted,
-    onOpen: (() -> Unit)? = null
+    onOpen: (() -> Unit)? = null,
+    onSave: (() -> Unit)? = null
 ) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.align(Alignment.TopEnd)) {
@@ -161,6 +168,7 @@ internal fun BoxScope.BlockMenu(
         }
         OxygenDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (onOpen != null) DropdownMenuItem(text = { Text("Open") }, onClick = { open = false; onOpen() })
+            if (onSave != null) DropdownMenuItem(text = { Text("Save a copy") }, onClick = { open = false; onSave() })
             DropdownMenuItem(
                 text = { Text("Remove", color = OrigamiAccents.colors.dangerInk) },
                 onClick = { open = false; onRemove() }
@@ -396,7 +404,7 @@ private fun ImageBlock(block: NoteBlock.Media, actions: InsertActions) {
             MediaLoad.Loading -> MediaPlaceholder(Icons.Default.Image, block.name, loading = true)
             MediaLoad.Missing -> MediaPlaceholder(Icons.Default.BrokenImage, "${block.name.ifBlank { "Photo" }} is no longer there")
         }
-        BlockMenu(onRemove = { actions.onRemove(block) }, onOpen = { openExternally(context, uri, "image/*") })
+        BlockMenu(onRemove = { actions.onRemove(block) }, onOpen = { openExternally(context, uri, "image/*") }, onSave = rememberSaveCopy(block))
     }
 }
 
@@ -439,7 +447,7 @@ private fun VideoBlock(block: NoteBlock.Media, actions: InsertActions) {
             MediaLoad.Loading -> MediaPlaceholder(Icons.Default.Movie, block.name, loading = true)
             MediaLoad.Missing -> MediaPlaceholder(Icons.Default.BrokenImage, "${block.name.ifBlank { "Video" }} is no longer there")
         }
-        BlockMenu(onRemove = { actions.onRemove(block) }, tint = Color.White, onOpen = { openExternally(context, uri, "video/*") })
+        BlockMenu(onRemove = { actions.onRemove(block) }, tint = Color.White, onOpen = { openExternally(context, uri, "video/*") }, onSave = rememberSaveCopy(block))
     }
 }
 
@@ -622,7 +630,25 @@ private fun AudioBlock(block: NoteBlock.Media, actions: InsertActions) {
                 }
             }
         }
-        BlockMenu(onRemove = { actions.onRemove(block) })
+        BlockMenu(onRemove = { actions.onRemove(block) }, onSave = rememberSaveCopy(block))
+    }
+}
+
+/** Saves a photo, video or sound out of the note, wherever the user says — the way out for a recording (B38). */
+@Composable
+private fun rememberSaveCopy(block: NoteBlock.Media): () -> Unit {
+    val app = LocalContext.current.applicationContext
+    val uri = Uri.parse(block.uri)
+    val launcher = rememberLauncherForActivityResult(CreateFile()) { target ->
+        if (target != null) containerOf(app).appScope.launchReported(app, "save the file") {
+            val data = DeviceFiles.open(app, uri) ?: error("${block.name} is gone")
+            data.use { CreateFile.write(app, target) { out -> it.copyTo(out) } }
+            "Saved"
+        }
+    }
+    return {
+        val type = DeviceFiles.typeOf(app, uri, block.name).ifBlank { CreateFile.BYTES }
+        launcher.launch(CreateFile.Request(DeviceFiles.nameWithExtension(app, uri, block.name), type))
     }
 }
 
@@ -654,8 +680,10 @@ private fun MediaPlaceholder(icon: ImageVector, label: String, loading: Boolean 
 
 private fun openExternally(context: android.content.Context, uri: Uri, type: String) {
     runCatching {
+        // The app's own files are lent to the other app through the provider; a bare path is refused.
+        val shared = if (uri.scheme == "file") FileProvider.getUriForFile(context, "${context.packageName}.files", File(uri.path!!)) else uri
         context.startActivity(
-            Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
+            Intent(Intent.ACTION_VIEW).setDataAndType(shared, type)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         )
     }

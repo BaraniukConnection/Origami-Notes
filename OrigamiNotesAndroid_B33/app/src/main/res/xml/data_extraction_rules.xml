@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <!-- Rules for cloud backup. -->
+        <!-- Imported media: past the 25 MB a cloud backup may hold, none of the backup would be made. -->
+        <exclude domain="file" path="media/" />
     </cloud-backup>
     <device-transfer>
         <!-- Rules for device transfer. -->

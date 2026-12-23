@@ -1,5 +1,6 @@
 package com.origaminotes.app.feature.draw
 
+import com.origaminotes.app.feature.editor.rememberNoteExport
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
@@ -257,6 +258,7 @@ private fun DrawingScreen(viewModel: EditorViewModel, session: DrawingSession, o
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    val openExport = rememberNoteExport(viewModel, save = ::save)
     fun leave() { save(); onNavigateBack() }
     BackHandler { if (panel != DrawPanel.NONE) panel = DrawPanel.NONE else leave() }
 
@@ -284,6 +286,7 @@ private fun DrawingScreen(viewModel: EditorViewModel, session: DrawingSession, o
                 onTogglePin = { viewModel.isPinned = !viewModel.isPinned },
                 canDelete = viewModel.canDelete,
                 onDelete = { viewModel.delete(); onNavigateBack() },
+                onExport = openExport,
                 onBack = ::leave
             )
 

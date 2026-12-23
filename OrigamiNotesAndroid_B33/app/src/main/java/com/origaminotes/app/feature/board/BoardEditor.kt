@@ -1,5 +1,6 @@
 package com.origaminotes.app.feature.board
 
+import com.origaminotes.app.feature.editor.rememberNoteExport
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -222,6 +223,7 @@ private fun BoardScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    val openExport = rememberNoteExport(viewModel, save = ::save)
     fun leave() { save(); onNavigateBack() }
     BackHandler {
         when {
@@ -580,6 +582,7 @@ private fun BoardScreen(
                 onTogglePin = { viewModel.isPinned = !viewModel.isPinned },
                 canDelete = viewModel.canDelete,
                 onDelete = { viewModel.delete(); onNavigateBack() },
+                onExport = openExport,
                 onBack = ::leave
             )
 

@@ -1,5 +1,12 @@
 package com.origaminotes.app.feature.board
 
+import kotlin.math.hypot
+import com.origaminotes.core.model.NoteBlock
+import com.origaminotes.core.model.MediaKind
+import android.text.TextUtils
+import android.text.TextPaint
+import android.text.StaticLayout
+import android.text.Layout
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -12,16 +19,19 @@ import com.origaminotes.core.model.BoardItemKind
 import kotlin.math.roundToInt
 
 /**
- * A whiteboard as a still picture, for the Dashboard card and the widget: items as plain frames
- * with their first words, arrows, and ink. Not the editor's rendering — just enough to recognise it.
+ * A whiteboard as a still picture: for the Dashboard card, the widget and an exported PNG. Items
+ * are plain frames with their words, tables, photos, arrows and ink — not the editor's rendering.
  */
 object BoardRenderer {
 
     /** The colours a picture is drawn in: the theme's, read by the caller. */
     data class Palette(val ink: Int, val muted: Int, val line: Int, val fill: Int, val accent: Int, val card: Int)
 
-    /** The board fitted into [widthPx] (height follows its shape, up to twice the width); `null` when empty. */
-    fun picture(board: Board, widthPx: Int, palette: Palette): Bitmap? {
+    /**
+     * The board fitted into [widthPx] (height follows its shape, up to twice the width); `null` when
+     * empty. [photo] loads an inserted photo; without it a photo is its name on a card.
+     */
+    fun picture(board: Board, widthPx: Int, palette: Palette, photo: (NoteBlock.Media) -> Bitmap? = { null }): Bitmap? {
         val b = BoardEdit.bounds(board) ?: return null
         val pad = 16f
         val w = (b[2] - b[0] + 2 * pad).coerceAtLeast(1f)
@@ -36,7 +46,7 @@ object BoardRenderer {
 
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f }
-        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14f; color = palette.ink }
+        val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14f; color = palette.ink }
 
         val byId = board.items.associateBy { it.id }
         stroke.color = palette.muted
@@ -45,12 +55,30 @@ object BoardRenderer {
             val to = byId[e.to] ?: return@forEach
             val s = edgeEnd(to, from); val t = edgeEnd(from, to)
             canvas.drawLine(s.x, s.y, t.x, t.y, stroke)
+            val length = hypot(t.x - s.x, t.y - s.y)
+            if (length > 1f) {
+                val ux = (t.x - s.x) / length; val uy = (t.y - s.y) / length
+                fill.color = palette.muted
+                canvas.drawPath(Path().apply {
+                    moveTo(t.x, t.y)
+                    lineTo(t.x - ux * 12 - uy * 6, t.y - uy * 12 + ux * 6)
+                    lineTo(t.x - ux * 12 + uy * 6, t.y - uy * 12 - ux * 6)
+                    close()
+                }, fill)
+            }
         }
 
         BoardEdit.drawOrder(board).forEach { item ->
             val r = RectF(item.x, item.y, item.right, item.bottom)
             val tint = item.color
+            val block = item.block
+            val picture = (block as? NoteBlock.Media)?.takeIf { it.kind == MediaKind.IMAGE }?.let(photo)
             when {
+                picture != null -> {
+                    canvas.drawBitmap(picture, null, r, Paint(Paint.FILTER_BITMAP_FLAG))
+                    picture.recycle()
+                }
+                block is NoteBlock.Table -> table(canvas, block, r, text, stroke.apply { color = palette.muted; strokeWidth = 1f }).also { stroke.strokeWidth = 2f }
                 item.kind.isShape -> {
                     fill.color = tint?.let { (it and 0x00FFFFFF) or 0x38000000 } ?: palette.fill
                     stroke.color = tint ?: palette.accent
@@ -100,18 +128,30 @@ object BoardRenderer {
         return out
     }
 
-    /** The first lines of [words] that fit in [r]. */
-    private fun label(canvas: Canvas, words: String, r: RectF, paint: Paint, centred: Boolean) {
-        if (words.isBlank()) return
-        val lineH = paint.textSize * 1.3f
-        val lines = words.lines().filter { it.isNotBlank() }.take(((r.height() - 12f) / lineH).toInt().coerceAtLeast(1))
-        var y = if (centred) r.centerY() - (lines.size - 1) * lineH / 2 + paint.textSize / 3 else r.top + 10f + paint.textSize
-        lines.forEach { l ->
-            val n = paint.breakText(l, true, r.width() - 20f, null)
-            val shown = if (n < l.length) l.take((n - 1).coerceAtLeast(0)) + "…" else l
-            val x = if (centred) r.centerX() - paint.measureText(shown) / 2 else r.left + 10f
-            canvas.drawText(shown, x, y, paint)
-            y += lineH
+    /** Equal columns, and rows sharing the height — as the editor lays a table out. */
+    private fun table(canvas: Canvas, table: NoteBlock.Table, r: RectF, text: TextPaint, line: Paint) {
+        val rowH = r.height() / table.cells.size
+        table.cells.forEachIndexed { y, row ->
+            val columnW = r.width() / row.size
+            row.forEachIndexed { x, cell ->
+                val box = RectF(r.left + x * columnW, r.top + y * rowH, r.left + (x + 1) * columnW, r.top + (y + 1) * rowH)
+                canvas.drawRect(box, line)
+                label(canvas, cell, box, text, centred = false)
+            }
         }
+    }
+
+    /** The lines of [words], wrapped, that fit in [r]; the last one ends in "…" when more follow. */
+    private fun label(canvas: Canvas, words: String, r: RectF, paint: TextPaint, centred: Boolean) {
+        if (words.isBlank()) return
+        val width = (r.width() - 20f).toInt().coerceAtLeast(1)
+        val lines = ((r.height() - 12f) / (paint.textSize * 1.3f)).toInt().coerceAtLeast(1)
+        val layout = StaticLayout.Builder.obtain(words, 0, words.length, paint, width)
+            .setAlignment(if (centred) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)
+            .setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END).build()
+        canvas.save()
+        canvas.translate(r.left + 10f, if (centred) r.centerY() - layout.height / 2f else r.top + 8f)
+        layout.draw(canvas)
+        canvas.restore()
     }
 }

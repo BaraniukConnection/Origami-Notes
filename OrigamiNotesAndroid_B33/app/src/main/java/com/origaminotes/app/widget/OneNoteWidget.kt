@@ -13,9 +13,8 @@ import androidx.glance.GlanceId
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.layout.ContentScale
-import com.origaminotes.app.feature.board.BoardRenderer
+import com.origaminotes.app.feature.canvas.LightBoardPalette
 import com.origaminotes.app.feature.canvas.canvasPicture
-import com.origaminotes.app.ui.theme.LightOxygenColors
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
@@ -78,7 +77,7 @@ class OneNoteWidget : GlanceAppWidget() {
         val placement = type?.let { containerOf(context).settings.current().completedPlacementFor(it) }
             ?: CompletedPlacement.DEFAULT
         // A drawing or a whiteboard is shown as its picture, in the light palette the widget sits on.
-        val picture = note?.takeIf { type?.holdsCanvas == true }?.let { canvasPicture(it, 600, WidgetBoardPalette) }
+        val picture = note?.takeIf { type?.holdsCanvas == true }?.let { canvasPicture(it, 600, LightBoardPalette) }
 
         provideContent {
             GlanceTheme(colors = OxygenWidgetColors) {
@@ -324,13 +323,6 @@ private fun TaskLine(task: NoteBlock.Task, showTime: Boolean, open: Action, ghos
             maxLines = 1
         )
     }
-}
-
-private val WidgetBoardPalette = LightOxygenColors.let { c ->
-    BoardRenderer.Palette(
-        ink = c.ink.toArgb(), muted = c.inkMuted.toArgb(), line = c.line.toArgb(),
-        fill = c.accentSoft.toArgb(), accent = c.accentInk.toArgb(), card = c.surfaceVariant.toArgb()
-    )
 }
 
 /** An insert's words, one paragraph: in italics for a quote, monospace for code. */

@@ -4,6 +4,7 @@ import com.origaminotes.core.model.CompletedPlacement
 import com.origaminotes.core.model.MediaKind
 import com.origaminotes.core.model.Note
 import com.origaminotes.core.model.NoteBlock
+import com.origaminotes.core.model.NoteType
 import com.origaminotes.core.model.TaskImportance
 import com.origaminotes.core.model.TaskLayout
 import com.origaminotes.core.model.TaskTileSize
@@ -141,6 +142,13 @@ object NoteBlocks {
         decode(json, plainFallback)
             .filterIsInstance<NoteBlock.Text>()
             .joinToString("") { it.html }
+
+    /** The addresses of the photos, videos and sounds in [note], on a board included. */
+    fun mediaOf(note: Note): List<String> {
+        val blocks = if (NoteType.of(note).holdsCanvas) BoardCodec.decode(note.blocks)?.items?.mapNotNull { it.block }.orEmpty()
+        else decode(note.blocks, "")
+        return blocks.filterIsInstance<NoteBlock.Media>().map { it.uri }
+    }
 
     /** Tasks in list order. Time only decides where a task sits on the grid, not its rank. */
     fun tasksOf(json: String?): List<NoteBlock.Task> =

@@ -21,32 +21,37 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.origaminotes.app.feature.board.BoardRenderer
 import com.origaminotes.app.feature.draw.DrawingRenderer
+import com.origaminotes.app.ui.theme.LightOxygenColors
 import com.origaminotes.app.ui.theme.OrigamiAccents
+import com.origaminotes.app.ui.theme.OxygenColors
 import com.origaminotes.core.logic.BoardCodec
 import com.origaminotes.core.logic.DrawingCodec
 import com.origaminotes.core.model.Note
+import com.origaminotes.core.model.NoteBlock
 import com.origaminotes.core.model.NoteBody
 import com.origaminotes.core.model.NoteType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** A Draw or Whiteboard note as a picture [widthPx] wide; `null` when nothing is on it. */
-fun canvasPicture(note: Note, widthPx: Int, palette: BoardRenderer.Palette): Bitmap? =
+fun canvasPicture(note: Note, widthPx: Int, palette: BoardRenderer.Palette, photo: (NoteBlock.Media) -> Bitmap? = { null }): Bitmap? =
     when (NoteType.of(note).body) {
         NoteBody.DRAWING -> DrawingCodec.decode(note.blocks)?.takeIf { !it.isBlank }?.let { DrawingRenderer.picture(it, widthPx) }
-        NoteBody.BOARD -> BoardCodec.decode(note.blocks)?.let { BoardRenderer.picture(it, widthPx, palette) }
+        NoteBody.BOARD -> BoardCodec.decode(note.blocks)?.let { BoardRenderer.picture(it, widthPx, palette, photo) }
         else -> null
     }
 
 /** The theme's colours for [BoardRenderer]. */
 @Composable
-fun boardPalette(): BoardRenderer.Palette {
-    val c = OrigamiAccents.colors
-    return BoardRenderer.Palette(
-        ink = c.ink.toArgb(), muted = c.inkMuted.toArgb(), line = c.line.toArgb(),
-        fill = c.accentSoft.toArgb(), accent = c.accentInk.toArgb(), card = c.surfaceVariant.toArgb()
-    )
-}
+fun boardPalette(): BoardRenderer.Palette = paletteOf(OrigamiAccents.colors)
+
+/** For a board drawn on white whatever the theme: a widget, an exported picture. */
+val LightBoardPalette = paletteOf(LightOxygenColors)
+
+private fun paletteOf(c: OxygenColors) = BoardRenderer.Palette(
+    ink = c.ink.toArgb(), muted = c.inkMuted.toArgb(), line = c.line.toArgb(),
+    fill = c.accentSoft.toArgb(), accent = c.accentInk.toArgb(), card = c.surfaceVariant.toArgb()
+)
 
 /**
  * A canvas note's card body: its picture, drawn off the main thread. [room] is a pinned tile's

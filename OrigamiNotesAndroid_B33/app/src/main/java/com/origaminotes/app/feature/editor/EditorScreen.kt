@@ -208,6 +208,8 @@ private fun WritingEditor(
         if (link != null) startEditing(state, link) else showWebLinkDialog = true
     }
 
+    val openExport = rememberNoteExport(viewModel, save = ::saveNote)
+
     // ── Inserts ─────────────────────────────────────────────────────────────
     val context = LocalContext.current
     // Where the caret was when Insert was opened: a file picker or a dialog takes the focus away.
@@ -268,6 +270,7 @@ private fun WritingEditor(
                     }
                     NoteMenu(
                         canDelete = viewModel.canDelete,
+                        onExport = openExport,
                         onCopy = {
                             val current = textStates.snapshot(viewModel.blocks)
                             copyToClipboard(NoteBlocks.copyText(viewModel.title, textStates.plainText(current)))
@@ -276,7 +279,7 @@ private fun WritingEditor(
                             viewModel.delete()
                             onNavigateBack()
                         }
-                    )
+                    ) { open -> IconButton(onClick = open) { Icon(Icons.Default.MoreVert, contentDescription = "Note menu") } }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface // Match editor background
@@ -517,34 +520,6 @@ internal fun FormattingToolbar(
         onLinkWeb = onLinkWeb,
         onInsert = onInsert
     )
-}
-
-/**
- * The note's ⋮ menu in the top bar (B38): Copy, which takes the whole note — inserts too — as
- * plain text, and Delete. Both used to need their own way in; Delete was a bare icon.
- */
-@Composable
-private fun NoteMenu(canDelete: Boolean, onCopy: () -> Unit, onDelete: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) {
-            Icon(Icons.Default.MoreVert, contentDescription = "Note menu")
-        }
-        OxygenDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text("Copy note") },
-                leadingIcon = { Icon(Icons.Default.ContentCopy, null, tint = OrigamiAccents.ink) },
-                onClick = { open = false; onCopy() }
-            )
-            if (canDelete) {
-                DropdownMenuItem(
-                    text = { Text("Delete", color = OrigamiAccents.colors.dangerInk) },
-                    leadingIcon = { Icon(Icons.Default.Delete, null, tint = OrigamiAccents.colors.dangerInk) },
-                    onClick = { open = false; onDelete() }
-                )
-            }
-        }
-    }
 }
 
 /** A tapped link waiting on its dialog. [state] and [link] are set for a link in editable text. */

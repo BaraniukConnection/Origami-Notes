@@ -1,5 +1,14 @@
 package com.origaminotes.app.feature.editor
 
+import kotlinx.coroutines.withContext
+import com.origaminotes.core.logic.NoteHtml
+import com.origaminotes.core.logic.Markdown
+import com.origaminotes.app.ui.common.launchReported
+import com.origaminotes.app.files.DeviceFiles
+import com.origaminotes.app.files.CreateFile
+import com.origaminotes.app.R
+import android.net.Uri
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -259,6 +268,35 @@ class EditorViewModel(
                 }
             }
         }
+    }
+
+    /** The note as stored, once a save under way has landed; `null` when nothing is stored yet. */
+    suspend fun storedNote(): Note? = withContext(Dispatchers.Main.immediate) {
+        pendingSave?.join()
+        stored
+    }
+
+    /** Writes the note to [uri] as [format]. Runs on past the screen, like a save. */
+    fun exportTo(app: Context, uri: Uri, format: ExportFormat) = appScope.launchReported(app, "export the note") {
+        val note = storedNote() ?: error("The note is not stored")
+        var missing = 0
+        CreateFile.write(app, uri) { out ->
+            when (format) {
+                ExportFormat.OAF -> {
+                    val files = DeviceFiles(app, settingsRepository.current())
+                    missing = (notes.exportNote(note.id, out, files, app.getString(R.string.app_version)) ?: error("The note is gone")).missingMedia
+                }
+                ExportFormat.MARKDOWN -> {
+                    val body = Markdown.of(NoteHtml.withoutNoteLinks(NoteBlocks.decode(note.blocks, note.content)))
+                    val title = if (note.title.isBlank()) "" else Markdown.of(listOf(NoteBlock.Text(html = "<h1>${Markdown.escapeHtml(note.title)}</h1>"))) + "\n"
+                    out.write((title + body).toByteArray())
+                }
+                ExportFormat.PNG -> out.write(DeviceFiles.png(app, note) ?: error("The canvas is empty"))
+                // Printed instead: the system saves that file.
+                ExportFormat.PDF -> Unit
+            }
+        }
+        if (missing == 0) "Note exported" else "Note exported without $missing missing file(s)"
     }
 
     fun delete() {
